@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>Meteg 동시 승인 실험</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        max-width: 900px;
+        margin: 20px auto;
+        padding: 0 18px;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 19px;
+      }
+      button,
+      output,
+      #status {
+        font: inherit;
+        padding: 6px;
+      }
+      .cm-mergeView,
+      .xterm {
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Meteg 동시 승인 실험</h1>
+    <p>
+      두 창에서 같은 v1 승인을 보내면 처음 한 번만 처리됩니다. 아래 작업
+      그래프와 로그, diff, 터미널은 표시 기능을 점검하는 예시입니다.
+    </p>
+    <script type="module" src="/smoke.tsx"></script>
+  </body>
+</html>

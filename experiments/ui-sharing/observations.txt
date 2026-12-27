@@ -1,0 +1,31 @@
+### WebKitGTK and Chrome
+First client: Chrome
+Chrome result:{"id":"test-v1","revision":1,"approved":false,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+GTK result:{"id":"test-v1","revision":1,"approved":false,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+Chrome result:{"id":"test-v1","revision":2,"approved":true,"response":200,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+GTK result:{"id":"test-v1","revision":2,"approved":true,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+GTK result:{"id":"test-v1","revision":2,"approved":true,"response":409,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+approval 200 OK, subscribers = 2, state = Ref { inner: Candidate { id: "test-v1", revision: 2, approved: true }, has_changed: false }
+approval 409 Conflict, subscribers = 2, state = Ref { inner: Candidate { id: "test-v1", revision: 2, approved: true }, has_changed: false }
+Chrome result:{"id":"test-v1","revision":2,"approved":true,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+First client: GTK
+Chrome result:{"id":"test-v1","revision":1,"approved":false,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+GTK result:{"id":"test-v1","revision":1,"approved":false,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+GTK result:{"id":"test-v1","revision":2,"approved":true,"response":200,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+Chrome result:{"id":"test-v1","revision":2,"approved":true,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+Chrome result:{"id":"test-v1","revision":2,"approved":true,"response":409,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+approval 200 OK, subscribers = 2, state = Ref { inner: Candidate { id: "test-v1", revision: 2, approved: true }, has_changed: false }
+approval 409 Conflict, subscribers = 2, state = Ref { inner: Candidate { id: "test-v1", revision: 2, approved: true }, has_changed: false }
+Chrome result:{"id":"test-v1","revision":2,"approved":true,"response":null,"nodes":4,"edges":4,"logs":16,"last":"실행 기록 10000","editors":2,"chunks":1,"terminalText":"작업자 디버깅 완료 0","terminal":true}
+OK
+### Concurrent HTTP requests (fresh Rust process per pair)
+1 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+2 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+3 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+4 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+5 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+6 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+7 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+8 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+9 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}
+10 [200, 409] {'id': 'test-v1', 'revision': 2, 'approved': True}

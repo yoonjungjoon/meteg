@@ -1,0 +1,10 @@
+[tools]
+rust = { version = "1.92.0", profile = "minimal", components = ["rustfmt", "clippy", "llvm-tools"] }
+python = "3.12.15"
+uv = "0.12.19"
+"pypi:doneguard" = "0.6.1"
+gh = "2.108.0"
+
+[tasks.quality]
+description = "Run backend checks for Meteg"
+run = "bash scripts/check-backend.sh"

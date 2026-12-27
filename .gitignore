@@ -1,0 +1,36 @@
+# Local credentials and machine-specific configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+mise.local.toml
+mise.*.local.toml
+.mise.local.toml
+.mise.*.local.toml
+
+# Local Impeccable installation, session notes and generated previews.
+# Keep the shared hook definitions and .impeccable/config.json.
+/.agents/skills/impeccable/
+/.impeccable/config.local.json
+/.impeccable/hook.cache.json
+/.impeccable/mocks/
+/.impeccable/review/
+/.impeccable/surfaces/
+
+# Local daemon state and SQLite sidecars
+/.meteg/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Build output and dependencies
+/target/
+/apps/web/node_modules/
+/apps/web/dist/

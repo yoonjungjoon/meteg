@@ -1,0 +1,28 @@
+name: Meteg backend quality
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise and project tools
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          version: "2026.10.4"
+          mise_env: ci
+          cache: false
+      - name: Show Rust toolchain
+        run: mise -E ci exec -- rustup show active-toolchain
+      - name: Run checks without the local hook timeout
+        run: mise -E ci run quality-ci

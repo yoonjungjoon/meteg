@@ -1,0 +1,17 @@
+{
+  "doneguard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "PATH=\"$HOME/.local/bin:$PATH\" MISE_EXEC_AUTO_INSTALL=false mise -q exec -- doneguard start"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "PATH=\"$HOME/.local/bin:$PATH\" MISE_EXEC_AUTO_INSTALL=false mise -q exec -- doneguard verify",
+        "timeout": 600
+      }
+    ]
+  }
+}

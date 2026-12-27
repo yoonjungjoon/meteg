@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": "PATH=\"$HOME/.local/bin:$PATH\" MISE_EXEC_AUTO_INSTALL=false mise -q exec -- doneguard start",
+        "timeoutSec": 30
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "command": "PATH=\"$HOME/.local/bin:$PATH\" MISE_EXEC_AUTO_INSTALL=false mise -q exec -- doneguard verify",
+        "timeoutSec": 600
+      }
+    ]
+  }
+}

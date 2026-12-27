@@ -1,0 +1,25 @@
+{
+  "name": "meteg-ui-probe",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "cargo run --locked --quiet -- types > contracts.ts && tsc --strict --noEmit --moduleResolution bundler --module esnext --target es2022 --jsx react-jsx --skipLibCheck smoke.tsx env.d.ts && vite build",
+    "start": "cargo run --locked --quiet"
+  },
+  "dependencies": {
+    "@codemirror/merge": "6.13.0",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
+    "@tanstack/react-virtual": "3.15.4",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@xterm/xterm": "6.0.0",
+    "@xyflow/react": "13.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

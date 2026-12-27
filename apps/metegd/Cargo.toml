@@ -1,0 +1,29 @@
+[package]
+name = "metegd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+meteg-api.workspace = true
+meteg-inference.workspace = true
+meteg-core.workspace = true
+meteg-runtime.workspace = true
+meteg-store.workspace = true
+meteg-runner.workspace = true
+anyhow.workspace = true
+ctrlc.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rusqlite = { workspace = true, features = ["functions"] }
+
+[[example]]
+name = "m1"
+test = true

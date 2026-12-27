@@ -85,3 +85,76 @@ impl Store {
         })
     }
 }
+
+/// The cursor is global even when the client may see just one project.
+/// Never serialize raw event payloads: a queue record includes internal inputs.
+pub enum EventWindow {
+    Ahead,
+    Expired,
+    Rows(Vec<serde_json::Value>),
+}
+
+impl Store {
+    pub fn changes(&self, project: Option<&str>, after: i64) -> Result<EventWindow> {
+        self.db.read(|conn| {
+            let (low, high): (i64, i64) = conn.query_row(
+                "SELECT coalesce((SELECT min(event_id) FROM events),0),
+                coalesce((SELECT max(event_id) FROM events),0)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if after > high {
+                return Ok(EventWindow::Ahead);
+            }
+            if low > 1 && after < low - 1 {
+                return Ok(EventWindow::Expired);
+            }
+            let mut q = conn.prepare(
+                "SELECT e.event_id,e.run_id,e.revision,e.kind,
+                CASE WHEN e.source_id='model.queue' THEN json_object('call_id', e.source_event_id)
+                     ELSE e.payload_json END
+                FROM events e JOIN runs r USING(run_id)
+                WHERE e.event_id>?1 AND (?2 IS NULL OR r.project_id=?2)
+                ORDER BY e.event_id LIMIT 64",
+            )?;
+            let mut rows = q.query(params![after, project])?;
+            let mut changes = Vec::new();
+            while let Some(row) = rows.next()? {
+                let payload: serde_json::Value = serde_json::from_str(&row.get::<_, String>(4)?)?;
+                let mut refs = serde_json::json!({});
+                for key in ["task_id", "attempt_id", "candidate_id", "call_id"] {
+                    if let Some(id) = payload[key].as_str().filter(|id| valid_id(id)) {
+                        refs[key] = id.into();
+                    }
+                }
+                if let Some(seq) = payload["through_seq"]
+                    .as_i64()
+                    .or_else(|| payload["through_seq"].as_str()?.parse().ok())
+                    .filter(|i| *i >= 0)
+                {
+                    refs["through_seq"] = seq.to_string().into();
+                }
+                changes.push(serde_json::json!({
+                    "event_id":row.get::<_,i64>(0)?.to_string(),
+                    "run_id":row.get::<_,String>(1)?,
+                    "revision":row.get::<_,i64>(2)?.to_string(),
+                    "kind":row.get::<_,String>(3)?,
+                    "refs":refs
+                }));
+            }
+            Ok(EventWindow::Rows(changes))
+        })
+    }
+
+    pub fn activity_counts(&self) -> Result<(i64, i64)> {
+        self.db.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT
+            (SELECT count(*) FROM workspaces WHERE mode='write' AND state<>'released'),
+            (SELECT count(*) FROM checks WHERE issuer_kind='runner' AND verdict='pending')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+    }
+}

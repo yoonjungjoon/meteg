@@ -8,21 +8,28 @@ import {
   RotateCcw,
   TriangleAlert,
 } from 'lucide-react'
-import { DURATION, type Scenario } from './simulation'
-import { clock, explain, scenarios, type Frame } from './monitor'
+import { DURATION, type Scenario } from '../../simulation'
+import { clock, explain, scenarios, type Frame } from '../../monitor'
 
-interface Props {
-  frame: Frame
+interface Replay {
   scenario: Scenario
   elapsed: number
   playing: boolean
   choose: (s: Scenario) => void
   play: () => void
   seek: (ms: number) => void
+}
+interface Props {
+  frame: Frame
+  replay?: Replay
+  info?: React.ReactNode
+  clockLabel?: string
+  warning?: string
+  actionLabel?: string
   inspect: (view: 'active' | 'waiting' | 'tasks') => void
 }
 
-export function Capacity({ frame, scenario, elapsed, playing, choose, play, inspect, seek }: Props) {
+export function Capacity({ frame, replay, info, clockLabel, warning, actionLabel, inspect }: Props) {
   const { occupied, streaming, sending, queued, target, now } = frame
   const parts = [
     ['open', '열린 응답', streaming],
@@ -40,8 +47,6 @@ export function Capacity({ frame, scenario, elapsed, playing, choose, play, insp
       : occupied
         ? '진행 중 보기'
         : '작업 보기'
-  const finished = elapsed >= DURATION
-  const state = playing ? '일시정지' : finished ? '다시 재생' : '재생'
   return (
     <section className="capacity" aria-label="데몬 전체 모델 전송">
       <div className="capacityTop">
@@ -62,51 +67,7 @@ export function Capacity({ frame, scenario, elapsed, playing, choose, play, insp
             목표 <b>{target}</b>
           </span>
         </div>
-        <div className="player">
-          <label className="selectBox">
-            <FlaskConical size={16} />
-            <span className="demoLabel">시뮬레이션</span>
-            <strong>{scenarios[scenario]}</strong>
-            <ChevronDown size={15} />
-            <select
-              aria-label="시뮬레이션 상황"
-              value={scenario}
-              onChange={(e) => choose(e.target.value as Scenario)}
-            >
-              {Object.entries(scenarios).map(([key, value]) => (
-                <option key={key} value={key}>
-                  {key} · {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="standard play" aria-label={state} onClick={play}>
-            {playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
-            {state}
-          </button>
-          <label className="scrub">
-            <input
-              type="range"
-              min={0}
-              max={DURATION}
-              value={elapsed}
-              step={250}
-              onChange={(e) => seek(e.target.valueAsNumber)}
-              style={{ backgroundSize: (elapsed / DURATION) * 100 + '% 4px, 100% 4px' }}
-              aria-label="시뮬레이션 재생 위치"
-              aria-valuetext={durationLabel(elapsed)}
-            />
-            <span>{durationLabel(elapsed)} / 30초</span>
-          </label>
-          <button
-            className="iconButton replay"
-            aria-label="처음으로"
-            title="처음으로"
-            onClick={() => choose(scenario)}
-          >
-            <RotateCcw size={17} />
-          </button>
-        </div>
+        {replay ? <Player {...replay} /> : info}
       </div>
       <div
         className="gauge"
@@ -133,14 +94,14 @@ export function Capacity({ frame, scenario, elapsed, playing, choose, play, insp
         </ul>
         <div className="observed">
           <span>데몬 전체</span>
-          <time>{clock(now)} KST</time>
+          <time>{clockLabel ?? clock(now) + ' KST'}</time>
         </div>
       </div>
-      <div className={`diagnosis ${queued || occupied > target ? 'congested' : ''}`}>
-        {queued || occupied > target ? <TriangleAlert size={17} /> : <CircleCheck size={17} />}
-        <span>{explain(frame)}</span>
+      <div className={`diagnosis ${warning || queued || occupied > target ? 'congested' : ''}`}>
+        {warning || queued || occupied > target ? <TriangleAlert size={17} /> : <CircleCheck size={17} />}
+        <span>{warning ?? explain(frame)}</span>
         <button className="investigate" onClick={() => inspect(view)}>
-          {action}
+          {actionLabel ?? action}
           <ArrowRight size={16} />
         </button>
       </div>
@@ -150,4 +111,56 @@ export function Capacity({ frame, scenario, elapsed, playing, choose, play, insp
 
 function durationLabel(ms: number) {
   return Math.floor(ms / 1000) + '초'
+}
+
+function Player({ scenario, elapsed, playing, choose, play, seek }: Replay) {
+  const finished = elapsed >= DURATION
+  const state = playing ? '일시정지' : finished ? '다시 재생' : '재생'
+  return (
+    <div className="player">
+      <label className="selectBox">
+        <FlaskConical size={16} />
+        <span className="demoLabel">시뮬레이션</span>
+        <strong>{scenarios[scenario]}</strong>
+        <ChevronDown size={15} />
+        <select
+          aria-label="시뮬레이션 상황"
+          value={scenario}
+          onChange={(e) => choose(e.target.value as Scenario)}
+        >
+          {Object.entries(scenarios).map(([key, value]) => (
+            <option key={key} value={key}>
+              {key} · {value}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button className="standard play" aria-label={state} onClick={play}>
+        {playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+        {state}
+      </button>
+      <label className="scrub">
+        <input
+          type="range"
+          min={0}
+          max={DURATION}
+          value={elapsed}
+          step={250}
+          onChange={(e) => seek(e.target.valueAsNumber)}
+          style={{ backgroundSize: (elapsed / DURATION) * 100 + '% 4px, 100% 4px' }}
+          aria-label="시뮬레이션 재생 위치"
+          aria-valuetext={durationLabel(elapsed)}
+        />
+        <span>{durationLabel(elapsed)} / 30초</span>
+      </label>
+      <button
+        className="iconButton replay"
+        aria-label="처음으로"
+        title="처음으로"
+        onClick={() => choose(scenario)}
+      >
+        <RotateCcw size={17} />
+      </button>
+    </div>
+  )
 }

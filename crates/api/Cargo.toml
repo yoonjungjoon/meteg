@@ -12,3 +12,9 @@ meteg-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 http.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+uuid.workspace = true
+anyhow.workspace = true
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }

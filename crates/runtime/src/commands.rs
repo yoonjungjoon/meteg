@@ -1,3 +1,6 @@
+mod action;
+pub use action::{Action, Operation, Review};
+
 use meteg_core::*;
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +67,11 @@ pub enum CancelTarget {
 pub enum Effect {
     Created,
     CancellationRequested,
+    RetryQueued,
+    InputRecorded,
+    ApprovalRecorded,
+    Rejected,
+    Accepted,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -138,6 +146,10 @@ pub enum Rejection {
     BaseChanged,
     #[error("attempt_changed")]
     AttemptChanged,
+    #[error("candidate_changed")]
+    CandidateChanged,
+    #[error("check_changed")]
+    CheckChanged,
     #[error("invalid_state")]
     InvalidState,
     #[error("outcome_unknown")]

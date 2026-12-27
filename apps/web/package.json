@@ -12,7 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "test:ui": "npm run build && node --test tests/ui.smoke.mjs"
+    "test:ui": "npm run build && node --test tests/*.smoke.mjs"
   },
   "dependencies": {
     "lucide-react": "1.96.0",

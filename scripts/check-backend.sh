@@ -26,6 +26,14 @@ edges["apps/metegd"] = set(edges)
 edges["apps/desktop/src-tauri"] = set()
 packages = {pathlib.Path(p["manifest_path"]).parent.relative_to(root).as_posix(): p
             for p in meta["packages"] if p["id"] in meta["workspace_members"]}
+# The desktop has its own GTK/WebKit lockfile. Inspect its dependency edges
+# without requiring the Linux SDK for a headless backend check.
+desktop = "apps/desktop/src-tauri"
+if desktop not in packages:
+    shell = json.loads(subprocess.check_output([
+        "cargo", "metadata", "--locked", "--format-version", "1", "--no-deps",
+        "--manifest-path", desktop + "/Cargo.toml"]))
+    packages[desktop], = shell["packages"]
 errors, selected = [], []
 for src, pkg in packages.items():
     if src not in edges:

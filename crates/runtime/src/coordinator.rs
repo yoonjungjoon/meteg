@@ -1,6 +1,8 @@
 //! Commands reuse the committed reply even when Git or the current revision has moved.
 use crate::ports::{CommandStore, Planner, Repository};
-use crate::{Cancel, CommandKey, Coordinator, CreateRun, NewRun, Principal, Rejection, Response};
+use crate::{
+    Action, Cancel, CommandKey, Coordinator, CreateRun, NewRun, Principal, Rejection, Response,
+};
 use anyhow::{Result, ensure};
 use meteg_core::{CommandId, RunId, valid_id};
 use serde::Serialize;
@@ -12,9 +14,36 @@ fn key(
     route: &str,
     body: impl Serialize,
 ) -> Result<CommandKey> {
+    ensure!(principal.can_run, Rejection::Forbidden);
+    request_key(principal, id, route, body)
+}
+
+impl Action {
+    /// The caller checks the session grant for review. Assignment to this human
+    /// check is verified again inside the write transaction.
+    pub fn key(&self, principal: &Principal, run: &RunId) -> Result<CommandKey> {
+        ensure!(
+            self.requires_review() || principal.can_run,
+            Rejection::Forbidden
+        );
+        ensure!(valid_id(run.as_str()), Rejection::Invalid);
+        request_key(
+            principal,
+            self.identity().0,
+            &format!("/api/v1/runs/{run}/commands"),
+            self,
+        )
+    }
+}
+
+fn request_key(
+    principal: &Principal,
+    id: &CommandId,
+    route: &str,
+    body: impl Serialize,
+) -> Result<CommandKey> {
     ensure!(
-        principal.can_run
-            && principal.can_read
+        principal.can_read
             && valid_id(principal.project_id.as_str())
             && valid_id(principal.id.as_str()),
         Rejection::Forbidden

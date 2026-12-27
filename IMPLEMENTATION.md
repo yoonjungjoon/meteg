@@ -6,7 +6,7 @@
 
 두 번째 목표는 **독립 작업을 합칠 때 생긴 결함을 찾아 수정한 후보만 한 번 수락**하는 것이다. A와 B가 각각 통과한 상황에서 통합 결과의 금액 0 누락을 재현한다. A를 보존하고 B를 고쳐 새 후보를 검증한다. 두 화면에서 같은 결과와 근거를 확인한다.
 
-현재 [웹 프로토타입](apps/web/README.md)은 여섯 상황을 재생·일시정지할 수 있다. [실험](experiments/README.md)은 병렬 HTTP, SQL 판정, Git 통합 등을 따로 검증한다. **M1과 M2를 완료했다.** Linux에서 [데몬 기동과 저장소 복구](#m1-실행과-검증), [모의 서버와 실제 HTTP 전송](#m2-실행과-검증)을 검증할 수 있다. M3에서 HTTP API와 웹·Tauri를 연결한다. 아래 체크박스는 **제품 구현과 인수 시험을 함께 통과할 때** 표시한다. 지금 실행할 수 있는 명령은 [4절](#4-첫-개발-묶음과-현재-실행-가능한-확인)에 모았다.
+현재 [공용 UI](apps/web/README.md)는 실시간 모니터와 여섯 상황을 재생·일시정지하는 독립 데모를 제공한다. [실험](experiments/README.md)은 병렬 HTTP, SQL 판정, Git 통합 등을 따로 검증한다. **M1~M3을 완료했다.** Linux에서 [데몬 기동과 저장소 복구](#m1-실행과-검증), [모의 서버와 실제 HTTP 전송](#m2-실행과-검증)을 검증할 수 있다. [M3 실행 안내](#m3-실행과-검증)에서 같은 실행을 브라우저와 Tauri로 제어한다. 아래 체크박스는 **제품 구현과 인수 시험을 함께 통과할 때** 표시한다. 지금 실행할 수 있는 명령은 [4절](#4-첫-개발-묶음과-현재-실행-가능한-확인)에 모았다.
 
 ## 1. 작업 순서와 의존성
 
@@ -83,15 +83,15 @@
 
 ### M3. API와 공용 UI
 
-**먼저 연결할 화면**은 상단 16칸, 선택한 실행의 호출 목록과 대기 원인이다. M1 계약으로 고정 응답을 만들고 M2가 준비되면 동일한 클라이언트를 실제 데몬에 연결한다.
+**첫 화면**은 상단 16칸, 선택한 실행의 호출 목록과 대기 원인을 보여 준다. M1 계약의 고정 응답과 실제 데몬에서 같은 클라이언트를 검증했다.
 
-- [ ] **M3.1 계약 생성** — `crates/api/src`의 Rust DTO에서 `apps/web/src/api/generated/`를 생성한다. API 설계 9절의 OpenAPI 3.1과 아래 연산, 필수 필드, 열거형, 명령별 입력과 오류 예시를 대조한다. 64비트 정수는 계약의 십진 문자열을 보존하고 비교·계산에 `BigInt`를 쓴다. 모르는 명령 필드와 숫자로 보낸 버전을 거절한다.
-- [ ] **M3.2 접속** — Axum이 `127.0.0.1`의 같은 출처에서 공용 빌드와 `/api/v1`을 제공한다. `meteg open`과 셸은 사용자 IPC로 수명 60초의 일회용 코드를 받는다. URL 조각을 지운 후 교환하고 창마다 별도 세션을 메모리에만 둔다. Host·포트·Origin, 교환 후 `X-Meteg-Session`, 변경 요청의 `X-CSRF-Token`과 리소스별 `read/run/review`를 검사한다.
-- [ ] **M3.3 동기화** — `snapshot.rs`가 일관된 읽기에서 상태와 `cursor`, `occupied_at_cursor`를 반환한다. 실시간 `capacity`는 `epoch_id + observed_ms`가 있는 별도 관측값이다. `events.rs`가 구독 알림을 먼저 등록한 다음 커서 이후 DB 이벤트를 재생한다. 클라이언트는 창당 인증된 `fetch` SSE 하나를 유지한다.
-- [ ] **M3.4 호출 현황 P0** — `App.tsx`에 있는 시뮬레이션 의존성을 분리한다. `simulation.ts`의 A~F·재생·일시정지는 데모에서 유지한다. `Capacity.tsx`, `Calls.tsx`, `Details.tsx`의 표시 로직은 `features/activity/`에서 재사용한다. 연결이 끊기면 마지막 관측 시각을 표시하고 오래된 상태에서 승인과 재배정을 막는다. 샘플 데이터로 자동 전환하지 않는다.
-- [ ] **M3.5 실행과 작업 P0** — `features/{runs,tasks}/`에 생성·그래프·시도 선택·중지·재배정·질문을 연결한다. 작업 취소는 현재 포인터 또는 명시적 `null`과 세대를 보낸다. `202 cancellation_requested` 뒤 정리 중 상태를 표시한다. 응답 유실은 같은 ID와 본문으로 확인한다. 409는 최신 대상을 다시 읽고 사용자의 새 판단을 기다린다.
-- [ ] **M3.6 로그와 검토 P1** — `features/{logs,review}/`에서 시도별 로그, 후보 입력, 검사·증거·diff·보고서, 승인과 반려를 연결한다. 초안은 질문과 세대별로 분리한다. `allowed_actions`로 조작 가능 여부를 표시하고 실제 명령마다 서버에서 확인한다. M4의 질문과 M6의 검사 결과는 이 단계에서 고정 데이터로 시험한다.
-- [ ] **M3.7 데스크톱** — `apps/desktop/src-tauri`는 데몬 발견·시작, 허용 출처의 창과 트레이를 맡는다. 데몬 내부 패키지 의존성과 별도 승인·실행 IPC 경로를 만들지 않는다. [공유 UI 실험](experiments/ui-sharing/README.md)을 Linux Tauri 2 창과 브라우저 조합에서 반복한다.
+- [x] **M3.1 계약 생성** — `crates/api/src`의 Rust DTO에서 `apps/web/src/api/generated/`를 생성한다. API 설계 9절의 OpenAPI 3.1과 아래 연산, 필수 필드, 열거형, 명령별 입력과 오류 예시를 대조한다. 64비트 정수는 계약의 십진 문자열을 보존하고 비교·계산에 `BigInt`를 쓴다. 모르는 명령 필드와 숫자로 보낸 버전을 거절한다.
+- [x] **M3.2 접속** — Axum이 `127.0.0.1`의 같은 출처에서 공용 빌드와 `/api/v1`을 제공한다. `meteg open`과 셸은 사용자 IPC로 수명 60초의 일회용 코드를 받는다. URL 조각을 지운 후 교환하고 창마다 별도 세션을 메모리에만 둔다. Host·포트·Origin, 교환 후 `X-Meteg-Session`, 변경 요청의 `X-CSRF-Token`과 리소스별 `read/run/review`를 검사한다.
+- [x] **M3.3 동기화** — [스냅샷 조회](crates/store/src/read/runs.rs)가 일관된 읽기에서 상태와 `cursor`, `occupied_at_cursor`를 반환한다. 실시간 `capacity`는 `epoch_id + observed_ms`가 있는 별도 관측값이다. `events.rs`가 구독 알림을 먼저 등록한 다음 커서 이후 DB 이벤트를 재생한다. 클라이언트는 창당 인증된 `fetch` SSE 하나를 유지한다.
+- [x] **M3.4 호출 현황 P0** — `App.tsx`에 있는 시뮬레이션 의존성을 분리한다. `simulation.ts`의 A~F·재생·일시정지는 데모에서 유지한다. `Capacity.tsx`, `Calls.tsx`, `Details.tsx`의 표시 로직은 `features/activity/`에서 재사용한다. 연결이 끊기면 마지막 관측 시각을 표시하고 오래된 상태에서 승인과 재배정을 막는다. 샘플 데이터로 자동 전환하지 않는다.
+- [x] **M3.5 실행과 작업 P0** — `features/{runs,tasks}/`에 생성·그래프·시도 선택·중지·재배정·질문을 연결한다. 작업 취소는 현재 포인터 또는 명시적 `null`과 세대를 보낸다. `202 cancellation_requested` 뒤 정리 중 상태를 표시한다. 응답 유실은 같은 ID와 본문으로 확인한다. 409는 최신 대상을 다시 읽고 사용자의 새 판단을 기다린다.
+- [x] **M3.6 로그와 검토 P1** — `features/{logs,review}/`에서 시도별 로그, 후보 입력, 검사·증거·diff·보고서, 승인과 반려를 연결한다. 초안은 질문과 세대별로 분리한다. `allowed_actions`로 조작 가능 여부를 표시하고 실제 명령마다 서버에서 확인한다. M4의 질문과 M6의 검사 결과는 이 단계에서 고정 데이터로 시험한다.
+- [x] **M3.7 데스크톱** — `apps/desktop/src-tauri`는 데몬 발견·시작, 허용 출처의 창과 트레이를 맡는다. 데몬 내부 패키지 의존성과 별도 승인·실행 IPC 경로를 만들지 않는다. [공유 UI 실험](experiments/ui-sharing/README.md)을 Linux Tauri 2 창과 브라우저 조합에서 반복한다.
 
 | 서버 모듈 | 확인할 OpenAPI 연산 | 화면에서 확인할 결과 |
 |---|---|---|
@@ -246,7 +246,7 @@
 | 3B. 웹 연결 | M3.1~3.5 | 3A와 병렬로 인증·조회·SSE·취소와 A~F를 고정 응답으로 시험 |
 | 4. 두 창 통합 | 3A와 3B 결합, M3.6~3.7 | 실제 데몬에 두 창 연결, 시연 1·단절 복구·준비된 후보의 승인 경합 |
 
-각 묶음의 자동 시험은 임시 DB·저장소와 모의 응답을 사용한다. [백엔드 검사](scripts/check-backend.sh)는 `cargo metadata --locked --format-version 1 --no-deps`로 내부 의존성을 검증하고 Rust 단위·통합 시험을 실행한다. M3에서 DTO 생성 차이, OpenAPI 예시, 웹 빌드·회귀 시험을 CI에 추가한다. 오프라인 프로토타입 시험은 유지하고 실제 HTTP·SSE 및 데스크톱 시험은 별도 실행한다. 사용자 시험과 실계정 측정에 자동 시험 결과를 대신 기입하지 않는다.
+각 묶음의 자동 시험은 임시 DB·저장소와 모의 응답을 사용한다. [백엔드 검사](scripts/check-backend.sh)는 `cargo metadata --locked --format-version 1 --no-deps`로 내부 의존성을 검증하고 Rust 단위·통합 시험을 실행한다. Rust 테스트에서 DTO와 체크인한 TypeScript의 일치 여부를 확인한다. `mise -E ci run quality-ci`는 [OpenAPI 계약 검사](scripts/check-contract.py)와 [웹 빌드·회귀 시험](scripts/check-web.py)도 실행한다. 실제 HTTP·SSE는 백엔드 시험에 포함하고 Tauri 빌드와 두 창 시연은 별도 실행한다. 사용자 시험과 실계정 측정에 자동 시험 결과를 대신 기입하지 않는다.
 
 ### M1 실행과 검증
 
@@ -300,7 +300,7 @@ mise -E ci run quality-ci
 | 검증 경로 | 확인한 결과 |
 |---|---|
 | [제품 브로커와 모의 서버](crates/inference/tests/mock_provider.rs) | 목표 1·4·8·16에서 **각 64건** 완료. 각 조건의 서버와 클라이언트 최고 중첩이 일치했다. 수신 ID를 대조하고 첫 토큰 전후 취소와 16→8→16 목표 변경을 검증했다. |
-| [선택과 대기](crates/inference/src/broker/driver.rs) · [한도](crates/inference/src/limits.rs) | 프로젝트마다 한 건씩 순회하며 허용 가능한 대상을 찾는다. 신규 대기는 전체 256개·프로젝트 64개다. 접수한 재시도가 한도를 넘으면 별도 페이지에서 다시 찾는다. 포화 시 [503 응답](crates/api/src/lib.rs)에 `queue_full`과 `Retry-After: 1`을 제공한다. HTTP 라우팅은 M3 범위다. |
+| [선택과 대기](crates/inference/src/broker/driver.rs) · [한도](crates/inference/src/limits.rs) | 프로젝트마다 한 건씩 순회하며 허용 가능한 대상을 찾는다. 신규 대기는 전체 256개·프로젝트 64개다. 접수한 재시도가 한도를 넘으면 별도 페이지에서 다시 찾는다. 포화 시 [503 응답](crates/api/src/lib.rs)에 `queue_full`과 `Retry-After: 1`을 제공한다. M3의 공개 API는 모델 호출을 직접 받지 않는다. |
 | [예약과 정산](crates/store/tests/calls.rs) | 독립 연결 16개, 예산 300 µUSD, 건당 100 µUSD 경합에서 3건 예약. 미확정액 유지, 중복·불일치·초과 정산과 기한·취소 경합을 확인했다. |
 | [전송기](crates/inference/src/transport.rs) · [실패 주입](crates/inference/tests/transport_http.rs) | 리디렉션과 내부 재시도를 끈다. 잘린 SSE, 첫 토큰 지연, 유휴, 취소, 패닉, 종료 저장 실패를 검증했다. 종료를 저장하지 못하면 추가 발송을 멈추고 다음 기동에서 대조한다. |
 
@@ -314,6 +314,85 @@ data: {"usage":{"input":10,"output":1}}
 ```
 
 **비용과 복구** — 가격 버전과 입출력 토큰당 정수 µUSD를 요청에 고정한다. 모의 서버가 `x-meteg-unbilled: true`로 무과금을 명시한 429·500·502·503·504에 한해 추가 2회까지 재시도한다. 대체 모델에도 지연과 새 대상의 한도·가격을 적용한다. 과금이 모호하면 예약액을 보존하고 자동 재전송하지 않는다. 대기 항목의 복원 정보는 스키마 v1의 `call.queued` 이벤트에 저장하며 외부 조회에는 호출 ID만 제공한다. 재시작 후에는 기동 세대와 임대를 다시 확인한다. 모의 서버 수신 기록은 실제 공급자의 내부 추론 수와 비용을 증명하지 않는다.
+
+### M3 실행과 검증
+
+데몬이 [공용 웹 빌드](apps/web/README.md) 하나와 [API](crates/api/src/server.rs)를 같은 루프백 포트에서 제공한다. [실행기](apps/metegd/src/bin/meteg.rs)와 [Tauri 2 셸](apps/desktop/src-tauri/src/main.rs)은 각 창에 새 접속 코드를 발급한다. 데몬의 기본 설정은 모델 전송을 시작하지 않는다. 이 절의 전송 시연은 M1의 조사 작업 17개와 M2의 **모의 HTTP 전송**을 사용한다.
+
+#### 준비
+
+저장소 루트에서 실행한다. 백엔드와 브라우저는 GTK 개발 파일 없이 빌드할 수 있다. Linux 데스크톱을 빌드할 때는 GTK 3, WebKitGTK 4.1, Ayatana AppIndicator 개발 패키지와 `pkg-config`가 필요하다. Ubuntu 24.04의 패키지 이름은 `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `pkg-config`다. 데스크톱은 별도 Cargo 잠금 파일을 사용한다. 백엔드 품질 검사에서도 데스크톱이 데몬 내부 패키지에 의존하지 않는지 확인한다.
+
+```sh
+mise exec node@22.23.5 -- npm --prefix apps/web ci
+mise exec node@22.23.5 -- npm --prefix apps/web run build
+mise exec -- cargo build --locked -p metegd --bins --examples
+mise exec -- cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+#### 두 창에서 16건과 대기 1건 확인
+
+1. 터미널 A에서 `target/debug/examples/m3`를 실행한다. [모의 서버](apps/metegd/examples/m3.rs)가 출력하는 첫 줄은 `http://127.0.0.1:포트/model`이다. 이 터미널에서 Enter를 누르면 현재 보류한 응답이 모두 끝난다.
+2. 터미널 B에서 아래를 실행한다. 프롬프트에 첫 줄의 주소를 붙여 넣는다. 출력된 상태 경로를 터미널 C에서도 쓴다. `--project`는 로컬 Git 저장소의 공통 디렉터리와 읽기 전용 정책을 등록한다. 현재 브랜치에 커밋이 있어야 한다.
+
+```sh
+state=$(mktemp -d)
+echo "$state"
+printf '모의 서버 URL을 입력하세요 '
+read -r mock
+target/debug/metegd serve --state-dir "$state" --project "$PWD" --mock-url "$mock" --target 16
+```
+
+3. 터미널 C에서 아래를 실행한다. 창마다 [사용자 전용 소켓](apps/metegd/src/discovery.rs)을 거쳐 60초 동안 한 번 쓸 수 있는 코드를 교환한다. URL 조각은 즉시 지워지고 세션은 메모리에만 남는다. 새로고침하거나 데몬을 재시작했다면 실행기로 다시 연다. `--print-url`은 셸 연동용이므로 출력값을 기록하거나 공유하지 않는다.
+
+```sh
+printf '터미널 B의 상태 경로를 입력하세요 '
+read -r state
+target/debug/meteg open --state-dir "$state"
+METEG_CLI="$PWD/target/debug/meteg" METEG_STATE_DIR="$state" \
+  apps/desktop/src-tauri/target/debug/meteg-desktop
+```
+
+4. 브라우저에서 **새 실행**을 열고 목표와 비용 한도 1.50 USD를 입력한다. **실행 요청**을 누르고 두 창의 전송·열린 응답 16건과 대기 1건을 확인한다. Tauri에서 이름이 `(1)`로 끝나는 작업을 선택해 **이 작업 중지 → 중지 요청**을 누른다. 이 작업은 최종 입력과 독립적이다. 대기하던 17번째 요청이 자리를 이어받는다.
+5. 데스크톱을 닫았다가 트레이의 **Meteg 열기** 또는 실행 명령으로 다시 연다. 누적 수신 17건을 확인한 뒤 터미널 A에서 Enter를 누른다. 두 창에서 대기 0건·빈자리 16개와 종료 이력 17건을 확인한다. 보류된 응답은 180초 기한 내에 해제한다. 시험이 끝나면 터미널 B와 A에서 각각 Ctrl+C로 종료한다.
+
+[모의 작업 처리](crates/store/src/trial.rs)는 정상 전송 결과만 `mock_http_receipt`로 제출한다. 실제 조사·코드 변경·후보 수락은 수행하지 않는다. 이미 전송한 세대는 재시작만으로 다시 배정하지 않는다. 브로커가 취소 전 과금 여부를 확인할 수 없으면 해당 예약액은 미확정으로 유지한다.
+
+#### 두 창에서 버전 7 승인 경합 확인
+
+위 전송 시연과 분리된 새 상태 디렉터리에서 다음을 실행한다. [준비 프로그램](apps/metegd/examples/m3_review.rs)은 기존 디렉터리에 덮어쓰지 않는다. [고정 입력](crates/store/tests/support/m3.rs)은 질문 1건과 사람이 승인할 보고서 1건, 미완료 필수 검사 1건을 만든다.
+
+```sh
+state="$(mktemp -d)/review"
+echo "$state"
+target/debug/examples/m3_review "$state"
+target/debug/metegd serve --state-dir "$state"
+```
+
+터미널 C의 명령으로 두 창을 열고 **검토 대기 → 조사 보고서 검토 → 승인 검토**를 선택한다. 한쪽이 먼저 승인하면 다른 쪽의 이전 판단은 잠긴다. 이미 보낸 요청이 뒤늦게 도착하는 경우는 [HTTP 경합 테스트](apps/metegd/tests/http_review.rs)에서 반복한다. 실행은 버전 8의 검증 중 상태로 남고 승인 확인서만 기록된다. 마지막 검사 통과와 최종 수락은 M6에서 구현한다.
+
+#### 재현한 결과와 자동 검사
+
+| 검증 경로 | 관측 결과 |
+|---|---|
+| [생성 타입](apps/web/src/api/generated/index.ts)과 [OpenAPI 대조](scripts/check-contract.py) | 17개 연산, 55개 스키마, 8개 명령 형태, JSON 예시 15개와 SSE 프레임 4개 일치 |
+| [실제 데몬과 두 세션](apps/metegd/tests/http.rs) | 단일 코드 재사용과 다른 출처·포트·CSRF 거절. 한쪽 로그아웃과 재접속 후 다른 쪽 유지. 데몬 재시작 후 과거 세션 거절과 추가 송신 0건 |
+| Linux Tauri 2와 Chrome, Xvfb | Chrome에서 생성한 실행을 두 창에서 확인했다. 1번 본문 종료 뒤 17번 요청만 진입했다. Tauri 재실행 뒤 대기 0건, 마지막 관측은 양쪽 모두 점유·송신·스트리밍 0건이었다. |
+| [명령 경합](crates/store/tests/actions.rs)과 두 창 | 버전 7의 Chrome 요청을 지연시키고 Tauri 요청을 먼저 처리했다. `200 approval_recorded` 1건, Chrome `409` 1건, DB 버전 8, 대기 승인 0건. 최초 명령 재전송은 저장한 응답을 반환했다. |
+| [공용 화면](apps/web/tests/live.smoke.mjs) | 고정 응답으로 A~F, 재접속·초기화, 응답 유실, 1만 행 로그, 한글 조합, 같은 SHA의 승인 회차 변경을 확인했다. 별도 사용자 5초 판독 시험은 남아 있다. |
+
+두 번째 16+1 시연의 마스킹한 관측 기록이다. 첫 수신을 0ms로 놓았다. 모의 서버 16번 수신은 +994ms, 1번 연결 종료는 +16,918ms, DB의 1번 중단 기록은 +16,922ms, 17번 수신은 +16,948ms다. 나머지 응답은 +26,400ms에 해제됐다. DB에는 성공 16건과 중단 1건, 확정 176µUSD와 미확정 30µUSD가 남았다. 이 시각은 시연 한 번의 관측값이다.
+
+```sh
+mise exec -- uv run scripts/check-contract.py
+mise exec -- cargo test --locked -p metegd --test http --test http_review
+mise exec node@22.23.5 -- npm --prefix apps/web test
+mise exec node@22.23.5 -- npm --prefix apps/web run test:ui
+mise exec -- cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+mise exec -- cargo clippy --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+mise run quality
+mise -E ci run quality-ci
+```
 
 ### 지금 실행 가능한 기준선
 
@@ -350,6 +429,6 @@ doc=docs/design/2026-12-27-database-schema-design-v0.0.1.md
 | Rust HTTP 실험 | 목표 1·4·16에서 각 32건 완료, 양쪽 최고치 1·4·16, 진입 제어 시험 2개 통과 | M4 실제 공급자의 스트림 호환성과 M7의 승인된 실계정 측정 |
 | SQLite 두 시험 | 독립 판정 25개 통과, 실행 `r` 버전 8 수락. 설계 DDL은 버전 1, 외래 키 위반 0건, `ok` | M6 제품 스키마의 판정·발급자·실물 검사 |
 | Git 통합 실험 | A·B 각각 성공, A+B 예상 실패, 수정 후 성공 | M5 격리·프로세스 회수와 M6 부분 재작업·수락 |
-| 웹 프로토타입 | 시뮬레이션 5개, 빌드 후 오프라인 Chrome 7개 통과 | M3 데몬 연결·두 창 제어·사용자 시험과 M7 패키지 시험 |
+| 공용 웹 UI | Node 테스트 10개, Chrome 테스트 13개 통과. 두 창에서 실제 데몬 연동 확인 | 5초 판독 사용자 시험과 M7 패키지 시험 |
 
 Hermes 원본이 필요한 별도 시험은 [격리 환경과 재현 절차](experiments/README.md)를 따른다. 이 기준선은 단계별 제품 시험과 비교할 자료다. 제품 단계의 완료 여부는 2절과 3절의 조건으로 판정한다.

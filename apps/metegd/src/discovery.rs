@@ -73,6 +73,35 @@ impl StateDir {
         self.0.join("daemon.sock")
     }
 
+    fn login_socket(&self) -> PathBuf {
+        self.0.join("open.sock")
+    }
+
+    pub fn open_url(&self) -> Result<String> {
+        let owner = self.probe()?;
+        let fd = net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )?;
+        net::connect(&fd, &SocketAddrUnix::new(self.login_socket())?).map_err(io::Error::from)?;
+        let stream = UnixStream::from(fd);
+        let peer = socket_peercred(&stream)?;
+        ensure!(
+            peer.uid == geteuid() && peer.pid.as_raw_pid() as u32 == owner.pid,
+            "untrusted launcher endpoint"
+        );
+        stream.set_nonblocking(false)?;
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        let (port, code): (u16, String) = serde_json::from_reader(stream.take(MAX_MESSAGE))?;
+        ensure!(
+            port > 0 && code.len() == 32 && code.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid launch response"
+        );
+        Ok(format!("http://127.0.0.1:{port}/#code={code}"))
+    }
+
     fn discovery(&self) -> PathBuf {
         self.0.join("daemon.json")
     }
@@ -113,7 +142,11 @@ impl StateDir {
 
     // Only called by the OS lock holder. The lock file itself is never unlinked.
     pub fn clean_stale(&self) -> Result<()> {
-        for (path, socket) in [(self.discovery(), false), (self.socket(), true)] {
+        for (path, socket) in [
+            (self.discovery(), false),
+            (self.socket(), true),
+            (self.login_socket(), true),
+        ] {
             let meta = match path.symlink_metadata() {
                 Ok(m) => m,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -213,6 +246,7 @@ fn owned_file(meta: &fs::Metadata) -> bool {
 pub struct Endpoint<'a> {
     dir: &'a StateDir,
     listener: UnixListener,
+    login: UnixListener,
     info: Info,
     message: Vec<u8>,
 }
@@ -227,7 +261,9 @@ impl<'a> Endpoint<'a> {
         };
         let message = serde_json::to_vec(&info)?;
         let listener = UnixListener::bind(&info.address)?;
+        let login = UnixListener::bind(dir.login_socket())?;
         let endpoint = Self {
+            login,
             dir,
             listener,
             info,
@@ -235,6 +271,8 @@ impl<'a> Endpoint<'a> {
         };
         fs::set_permissions(dir.socket(), fs::Permissions::from_mode(0o600))?;
         endpoint.listener.set_nonblocking(true)?;
+        fs::set_permissions(dir.login_socket(), fs::Permissions::from_mode(0o600))?;
+        endpoint.login.set_nonblocking(true)?;
         let mut temp = NamedTempFile::new_in(&dir.0)?;
         temp.write_all(&endpoint.message)?;
         temp.as_file().sync_all()?;
@@ -247,7 +285,24 @@ impl<'a> Endpoint<'a> {
         &self.info
     }
 
-    pub fn announce(&self) -> Result<bool> {
+    pub fn announce(&self, port: u16, sessions: &meteg_api::auth::Sessions) -> Result<bool> {
+        match self.login.accept() {
+            Ok((mut stream, _)) => {
+                if socket_peercred(&stream).is_ok_and(|p| p.uid == geteuid())
+                    && stream.set_nonblocking(true).is_ok()
+                {
+                    let code = sessions.issue(meteg_api::auth::Access::local());
+                    let _ = stream.write_all(&serde_json::to_vec(&(port, code))?);
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
+            Err(e) => return Err(e.into()),
+        }
+
         match self.listener.accept() {
             Ok((mut stream, _)) => {
                 if socket_peercred(&stream).is_ok_and(|p| p.uid == geteuid())
@@ -276,4 +331,12 @@ impl Drop for Endpoint<'_> {
     fn drop(&mut self) {
         let _ = self.dir.clean_stale();
     }
+}
+
+pub fn default_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::home_dir().map(|p| p.join(".local/state")))
+        .map(|p| p.join("meteg"))
 }

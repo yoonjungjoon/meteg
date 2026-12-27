@@ -1,28 +1,27 @@
-# Meteg 호출 현황 프로토타입
+# Meteg 공용 UI
 
-브라우저에서 [UI/UX 설계의 여섯 상황](../../docs/design/2026-12-27-ui-ux-design-v0.0.1.md#101-전송-상태별-기대-화면)을 재생한다. 예시 데이터는 창마다 독립적이다. 실제 모델 요청, Git 변경, 과금, 승인이나 수락은 발생하지 않는다.
+브라우저와 Linux Tauri 2 창이 같은 [React 화면](src/Live.tsx)에서 로컬 데몬의 모델 전송·작업·검증 결과를 읽는다. 각 창은 일회용 접속 코드를 별도로 교환하고 메모리에만 세션을 둔다. 인증이 만료되거나 새로고침한 경우 실행기에서 다시 연다. 한 창의 로그아웃으로 다른 창이나 작업이 종료되지 않는다.
 
-## 실행
+## 빌드와 실행
 
-빌드한 뒤 `apps/web/dist/index.html`을 브라우저로 열면 네트워크 연결 없이 동작한다. 소스에서 실행하려면 Node.js 22.18 이상과 npm을 사용한다. 이 디렉터리의 `.node-version`은 22.23.5다.
-
-```sh
-cd apps/web
-npm ci
-npm run build
-npm run dev
-```
-
-개발 중에는 터미널에 출력된 로컬 주소를 연다. 개발 서버와 빌드 파일은 같은 코드를 사용한다.
-
-이 작업 환경의 기본 Node.js는 18이므로 `mise`에서 버전을 지정해 실행한다. 전역 설정을 변경할 필요는 없다.
+저장소 루트에서 실행한다. Node.js 버전은 이 폴더의 `.node-version`과 같다.
 
 ```sh
-# apps/web 에서 실행
-mise exec node@22.23.5 -- npm ci
-mise exec node@22.23.5 -- npm run build
-mise exec node@22.23.5 -- npm run dev
+mise exec node@22.23.5 -- npm --prefix apps/web ci
+mise exec node@22.23.5 -- npm --prefix apps/web run build
+mise exec -- cargo build --locked -p metegd --bins
+target/debug/metegd serve --project "$PWD"
 ```
+
+다른 터미널에서 `target/debug/meteg open`으로 브라우저를 연다. 서버는 기동 시 `dist/index.html`을 읽는다. 화면을 다시 빌드하면 서버도 다시 시작한다. 위 예시는 프로젝트를 등록하고 화면을 여는 명령이다. 16개 모의 HTTP 요청을 유지하고 17번째 진입을 확인하려면 [M3 구현·검증 안내](../../IMPLEMENTATION.md)를 따른다.
+
+- [클라이언트](src/api/client.ts)는 같은 출처의 `/api/v1`을 호출한다. [이벤트 처리](src/api/events.ts)는 창마다 Fetch SSE 한 개를 유지한다. 끊어진 동안 마지막 계측값과 선택을 유지하고 변경 명령을 잠근다. 연결을 복구하면 커서부터 다시 읽는다.
+- [호출 현황](src/features/activity)은 데몬의 단일 관측값을 16칸으로 분류한다. 상세의 첫 토큰 지연은 같은 호출의 단조 시각 차이로 계산한다. 대기 호출은 현재 실행에서 먼저 확인하고 **다른 실행도 확인**으로 허용된 실행을 더 읽는다.
+- [작업](src/features/tasks)에서 선행·후속 작업, 시도, 질문을 확인한다. [로그](src/features/logs)는 시도별 순번과 읽던 위치를 유지한다. [검증](src/features/review)은 선택한 후보의 SHA 또는 보고서 ID, 매니페스트와 회차를 고정한다. 응답이 유실된 명령은 **같은 요청 확인**으로 같은 ID와 본문을 다시 보낸다.
+
+## 독립 데모
+
+데몬의 `/demo`, 로컬 파일로 연 `dist/index.html` 또는 Vite 개발 서버의 `/demo`에서만 [여섯 상황](../../docs/design/2026-12-27-ui-ux-design-v0.0.1.md#101-전송-상태별-기대-화면)을 재생한다. `apps/web`에서 `mise exec node@22.23.5 -- npm run dev`로 Vite를 시작할 수 있다. 실제 모델 요청·Git 변경·과금·승인이 발생하지 않는다. 실시간 화면에서 인증이나 연결이 실패해도 데모로 전환하지 않는다.
 
 ## 병목 확인
 
@@ -44,17 +43,18 @@ mise exec node@22.23.5 -- npm run dev
 
 ## 검증
 
+저장소 루트에서 실행한다. `test:ui`는 앱을 빌드한 뒤 Chrome에서 오프라인 데모와 일회용 로컬 HTTP 테스트 서버를 검증한다. 별도 Chromium을 쓰면 `CHROME_PATH`를 지정한다.
+
 ```sh
-npm test
-npm run test:ui
+mise exec node@22.23.5 -- npm --prefix apps/web test
+mise exec node@22.23.5 -- npm --prefix apps/web run test:ui
 ```
 
-첫 명령은 모의 시계와 슬롯의 불변 조건을 검사한다. 두 번째 명령은 단일 HTML을 빌드한 뒤 설치된 Chrome에서 오프라인으로 조작한다. 별도 Chromium을 쓰면 `CHROME_PATH`에 실행 파일 경로를 지정한다.
+테스트 서버는 [API 설계](../../docs/design/2026-12-27-api-design-v0.0.1.md)의 일부 응답을 고정해 A~F, SSE 단절·복구, 응답 유실, 429, 질문 세대 변경, 시도별 로그와 1만 행 스크롤, 한글 조합, 승인 회차 변경을 재현한다. 실제 두 창과 데몬 간 검증은 별도로 진행한다.
 
-## 실제 API와 연결할 때
+[생성 타입](src/api/generated/index.ts)을 수정할 때는 Rust DTO를 먼저 변경하고 루트에서 재생성한다.
 
-[아키텍처](../../ARCHITECTURE.md#2-배포-단위와-코드-경계)와 [구현 계획 M1~M3](../../IMPLEMENTATION.md)을 따른다. 지금은 [simulation.ts](src/simulation.ts)의 `sample()`이 한 시점의 전역 수치와 호출 기록을 반환한다. 실제 서비스에서는 Rust가 전송을 제어하고 공용 UI는 [API 계약](../../docs/design/2026-12-27-api-design-v0.0.1.md)에 따라 전역 계측과 실행별 조회를 분리한다.
-
-- 전역 수치는 같은 데몬 세대와 관측 시각에 속한 표본으로만 계산한다. 개별 호출의 단조 시각과 벽시계를 직접 빼지 않는다.
-- 전역 대기 사유는 권한이 있는 실행별로 조회하고 일부만 확인했다면 범위를 표시한다. 이 예시는 모든 기록을 메모리에 보관한다.
-- Rust 모의 제공자에서 16건이 실제로 겹치고 정리 후에만 17번째 요청이 진입하는지 확인한다. 이후 Tauri와 브라우저가 한 데몬에 접속해 재연결해도 호출이 중복되지 않는지 검증한다.
+```sh
+mise exec -- cargo run --locked -p meteg-api --example bindings > apps/web/src/api/generated/index.ts
+mise exec -- uv run scripts/check-contract.py
+```

@@ -23,3 +23,5 @@ pub fn attach_broker(
     )?;
     Ok((coordinator.with_broker(broker.clone()), broker))
 }
+pub mod discovery;
+pub mod http;

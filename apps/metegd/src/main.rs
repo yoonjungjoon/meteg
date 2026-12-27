@@ -1,13 +1,17 @@
 //! One foreground daemon per private Linux state directory.
-//! M2 can attach a single loopback model broker. API sessions belong to M3.
+//! The same loopback server serves the browser and desktop WebView.
 
-mod discovery;
+mod workload;
 
 use anyhow::{Context, Result, bail, ensure};
-use discovery::{Endpoint, StateDir};
-use meteg_inference::{Broker, BrokerConfig};
+use meteg_api::auth::Sessions;
+use meteg_inference::BrokerConfig;
 use meteg_runtime::Coordinator;
 use meteg_store::{ArtifactStore, Database, Store};
+use metegd::{
+    discovery::{Endpoint, StateDir, default_dir},
+    http::Host,
+};
 use std::{
     env, io,
     path::PathBuf,
@@ -21,7 +25,7 @@ use std::{
 use uuid::Uuid;
 
 const HELP: &str =
-    "Usage: metegd [serve|status] [--state-dir DIR] [--mock-url URL] [--target 1..16]
+    "Usage: metegd [serve|status] [--state-dir DIR] [--web FILE] [--project REPO]... [--mock-url URL] [--target 1..16]
 serve   Run until SIGINT/SIGTERM, or print the existing daemon's JSON and exit.
 status  Verify and print the running daemon's JSON without starting one.
 serve accepts an optional HTTP loopback mock provider URL. No real model keys are used.
@@ -33,6 +37,8 @@ fn main() -> Result<()> {
     let mut command = None;
     let mut mock_url = None;
     let mut target = None;
+    let mut projects = Vec::new();
+    let mut web = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--help" | "-h") => {
@@ -52,6 +58,12 @@ fn main() -> Result<()> {
                         .map_err(|_| anyhow::anyhow!("invalid URL"))?,
                 );
             }
+            Some("--project") => {
+                projects.push(PathBuf::from(args.next().context("missing repository")?))
+            }
+            Some("--web") if web.is_none() => {
+                web = Some(PathBuf::from(args.next().context("missing HTML file")?))
+            }
             Some("--target") if target.is_none() => {
                 let n = args
                     .next()
@@ -67,7 +79,7 @@ fn main() -> Result<()> {
     }
     let status = command.is_some_and(|c| c == "status");
     ensure!(
-        !status || mock_url.is_none(),
+        !status || mock_url.is_none() && web.is_none() && projects.is_empty(),
         "status does not configure transport"
     );
     ensure!(
@@ -85,15 +97,24 @@ fn main() -> Result<()> {
     let Some(_lock) = dir.try_lock()? else {
         return dir.wait_for_owner()?.print().map_err(Into::into);
     };
-    serve(&dir, mock_url.as_deref(), target.unwrap_or(16))
-}
-
-fn default_dir() -> Option<PathBuf> {
-    env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| env::home_dir().map(|p| p.join(".local/state")))
-        .map(|p| p.join("meteg"))
+    let html = match web {
+        Some(path) => Some(std::fs::read_to_string(path)?),
+        None => {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/dist/index.html");
+            if path.try_exists()? {
+                Some(std::fs::read_to_string(path)?)
+            } else {
+                None
+            }
+        }
+    };
+    serve(
+        &dir,
+        mock_url.as_deref(),
+        target.unwrap_or(16),
+        projects,
+        html,
+    )
 }
 
 fn now_ms() -> Result<i64> {
@@ -103,7 +124,13 @@ fn now_ms() -> Result<i64> {
         .try_into()?)
 }
 
-fn serve(dir: &StateDir, url: Option<&str>, target: u8) -> Result<()> {
+fn serve(
+    dir: &StateDir,
+    url: Option<&str>,
+    target: u8,
+    projects: Vec<PathBuf>,
+    html: Option<String>,
+) -> Result<()> {
     let stopping = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopping);
     ctrlc::set_handler(move || flag.store(true, Ordering::Release))?;
@@ -111,21 +138,23 @@ fn serve(dir: &StateDir, url: Option<&str>, target: u8) -> Result<()> {
     dir.clean_stale()?;
     let db = Database::open(dir.db_path()?)?;
     let artifacts = ArtifactStore::open(dir.path())?;
-    let store = Store::new(db, artifacts);
+    let store = Store::new(db.clone(), artifacts);
+    for project in projects {
+        workload::register(&store, &project)?;
+    }
     let epoch = Uuid::new_v4().to_string();
     store.start_epoch(&epoch, now_ms()?)?;
     let result = (|| {
         let coordinator = Coordinator::new(store.clone());
-        let Some(url) = url else {
-            return accept_loop(dir, coordinator.store(), &epoch, &stopping, None);
-        };
         let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            .worker_threads(3)
             .enable_all()
             .build()?;
-        let (coordinator, broker) = {
-            let _entered = rt.enter();
-            metegd::attach_broker(
+        let _entered = rt.enter();
+        let listener = rt.block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))?;
+        let port = listener.local_addr()?.port();
+        let (service, broker) = if let Some(url) = url {
+            let (service, broker) = metegd::attach_broker(
                 coordinator,
                 epoch.as_str().into(),
                 url,
@@ -133,11 +162,25 @@ fn serve(dir: &StateDir, url: Option<&str>, target: u8) -> Result<()> {
                     target,
                     ..Default::default()
                 },
-            )?
+            )?;
+            (service, Some(broker))
+        } else {
+            (coordinator, None)
         };
-        let result = accept_loop(dir, coordinator.store(), &epoch, &stopping, Some(&broker));
-        // Always reap transports and durably settle before closing the epoch.
-        rt.block_on(broker.shutdown())?;
+        let sessions = Sessions::default();
+        let host = Arc::new(Host {
+            service,
+            broker,
+            database: db,
+            epoch: epoch.clone(),
+        });
+        let router = meteg_api::router(port, html, sessions.clone(), host.clone());
+        let server = rt.spawn(async move { axum::serve(listener, router).await });
+        let result = accept_loop(dir, &host, &stopping, port, &sessions, &server);
+        server.abort();
+        if let Some(broker) = &host.broker {
+            rt.block_on(broker.shutdown())?;
+        }
         result
     })();
     // Withdraw discovery first. Even an IPC failure should close this epoch.
@@ -147,28 +190,34 @@ fn serve(dir: &StateDir, url: Option<&str>, target: u8) -> Result<()> {
 
 fn accept_loop(
     dir: &StateDir,
-    store: &Store,
-    epoch: &str,
+    host: &Host,
     stopping: &AtomicBool,
-    broker: Option<&Broker>,
+    port: u16,
+    sessions: &Sessions,
+    server: &tokio::task::JoinHandle<io::Result<()>>,
 ) -> Result<()> {
-    let endpoint = Endpoint::publish(dir, epoch)?;
-    // A launcher can exit before it reads the announcement.
+    let endpoint = Endpoint::publish(dir, &host.epoch)?;
     if let Err(err) = endpoint.info().print()
         && err.kind() != io::ErrorKind::BrokenPipe
     {
         return Err(err.into());
     }
     let mut last = Instant::now();
+    let mut last_schedule = last;
     while !stopping.load(Ordering::Acquire) {
+        ensure!(!server.is_finished(), "HTTP server stopped");
         if last.elapsed() >= Duration::from_secs(1) {
-            if let Some(broker) = broker {
+            if let Some(broker) = &host.broker {
                 ensure!(!broker.snapshot().paused, "model storage unavailable");
             }
-            store.maintain(epoch, now_ms()?)?;
+            host.service.store().maintain(&host.epoch, now_ms()?)?;
             last = Instant::now();
         }
-        if !endpoint.announce()? {
+        if last_schedule.elapsed() >= Duration::from_millis(200) {
+            workload::schedule(host)?;
+            last_schedule = Instant::now();
+        }
+        if !endpoint.announce(port, sessions)? {
             thread::sleep(Duration::from_millis(20));
         }
     }

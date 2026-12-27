@@ -247,11 +247,12 @@ Candidate  built → checking → accepted | rejected | superseded
 
 | 확인한 범위 | 관측 | 남은 검증 |
 |---|---|---|
-| [M2 제품 브로커](crates/inference/tests/mock_provider.rs) | 목표 1·4·8·16에서 각 64건 완료, 16→8→16 변경, 프로젝트별 순회, 냉각·대체 모델·재시도와 종료 후 허가 16개 회수 | M3 두 창의 관측 일치, M4 실제 공급자 |
+| [M2 제품 브로커](crates/inference/tests/mock_provider.rs) | 목표 1·4·8·16에서 각 64건 완료, 16→8→16 변경, 프로젝트별 순회, 냉각·대체 모델·재시도와 종료 후 허가 16개 회수 | M4 실제 공급자 |
 | [Rust 루프백 HTTP](experiments/parallel-calls/README.md) | 조건별 32건 완료, 상한 1·4·16에서 양쪽 최고치 1·4·16 | 실제 모델·계정의 처리량과 승인된 비용 범위 |
 | [스트림 해제 실험](experiments/parallel-calls/ADMISSION.md) | 16개가 열린 동안 17번째 대기, 완료·취소 시 진입, 429 후 허가 회수 | 실제 어댑터의 취소·과금 대조 |
 | [SQLite 수락 실험](experiments/acceptance/README.md) | 25개 판정 확인, 오래된 제출과 중복 수락 거절 | Rust 쓰기 경합, 강제 종료와 복원, 증거 발급자 인증 |
 | [Git 통합 실험](experiments/merge_gate.py) · [Hermes 실험](docs/sources/hermes.md) | 개별 통과 뒤 통합 실패, 로컬 완료와 판정의 차이 재현 | Meteg의 실제 도구 격리와 재작업 루프 |
-| [공용 화면 실험](experiments/ui-sharing/README.md) | WebKitGTK와 Chrome이 한 Rust 서버의 승인 상태를 공유 | Tauri 패키지와 실제 데몬에서 인증·SSE 재접속·운영체제별 입력 |
+| [M3 API와 공용 UI](IMPLEMENTATION.md#m3-실행과-검증) | Chrome과 Linux Tauri에서 16+1, 취소 후 대기 진입, 버전 7 동시 승인 1회와 충돌 1회 확인 | M4 실제 질문, M6 최종 승인, M7 배포 패키지 |
+| [공용 화면 실험](experiments/ui-sharing/README.md) | WebKitGTK와 Chrome이 한 Rust 서버의 승인 상태를 공유 | 다른 운영체제와 배포 패키지에서의 입력 |
 
-현재 [M2의 제품 브로커](IMPLEMENTATION.md#m2-실행과-검증)는 데몬과 같은 조립 경로로 모의 HTTP 전송을 검증한다. 다음 단계는 M3의 API·웹·Tauri 연결이다.
+현재 [데몬](apps/metegd/src/http.rs)이 [Axum API](crates/api/src/server.rs)와 [웹 화면](apps/web/src/Live.tsx)을 제공한다. [Tauri 셸](apps/desktop/src-tauri/src/main.rs)은 로컬 실행기로 접속하고 웹과 같은 HTTP·SSE 경로를 사용한다. 모의 전송은 M2 브로커를 거치며 M4에서 실제 모델과 읽기 전용 에이전트를 연결한다.

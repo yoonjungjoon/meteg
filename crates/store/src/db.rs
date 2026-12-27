@@ -17,6 +17,7 @@ const READER_COUNT: usize = 2;
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 
 struct Inner {
+    commits: tokio::sync::watch::Sender<()>,
     jobs: Option<mpsc::SyncSender<Job>>,
     worker: Option<JoinHandle<()>>,
     readers: Vec<Mutex<Connection>>,
@@ -60,10 +61,16 @@ impl Database {
                 }
             })?;
         Ok(Self(Arc::new(Inner {
+            commits: tokio::sync::watch::channel(()).0,
             jobs: Some(jobs),
             worker: Some(worker),
             readers,
         })))
+    }
+
+    /// A coalescing notification. Readers register before selecting event_id > cursor.
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<()> {
+        self.0.commits.subscribe()
     }
 
     /// Queue one short transaction. No file, Git or network I/O in the closure.
@@ -78,12 +85,17 @@ impl Database {
             "nested database write"
         );
         let (reply, response) = mpsc::sync_channel(1);
+        let commits = self.0.commits.clone();
         let job = move |conn: &mut Connection| {
             // On unwind the transaction rolls back before the writer accepts another job.
             let result = catch_unwind(AssertUnwindSafe(|| {
+                let before = conn.total_changes();
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 let value = op(&tx)?;
                 tx.commit()?;
+                if conn.total_changes() > before {
+                    let _ = commits.send(());
+                }
                 Ok(value)
             }))
             .unwrap_or_else(|_| Err(anyhow!("database transaction panicked")));

@@ -16,8 +16,8 @@ import {
   Timer,
   X,
 } from 'lucide-react'
-import type { Call, Phase, Run } from './simulation'
-import { clock, duration, first, group, groupLabels, status, type Group } from './monitor'
+import { rowId, type Call, type Phase, type Run } from './model'
+import { clock, kst, duration, first, group, groupLabels, status, type Group } from '../../monitor'
 
 const icons = {
   stream: AudioLines,
@@ -87,21 +87,25 @@ export function Empty({ children }: { children: React.ReactNode }) {
   )
 }
 
-type Props = {
-  calls: Call[]
+type Props<T extends Call> = {
+  calls: T[]
+  scopeLabel?: string
+  footer?: React.ReactNode
   runs: Run[]
   run: Run
   now: number
   filter: Group
   selected: string | null
   across: boolean
-  select: (c: Call) => void
+  select: (c: T) => void
   change: (f: Group) => void
   expand: () => void
   filterModel: (model: string) => void
 }
 
-export function CallTable({
+export function CallTable<T extends Call>({
+  scopeLabel,
+  footer,
   calls,
   runs,
   run,
@@ -113,7 +117,8 @@ export function CallTable({
   change,
   expand,
   filterModel,
-}: Props) {
+}: Props<T>) {
+  const live = 'wire' in run
   const [model, setModel] = useState('')
   const [sort, setSort] = useState(0)
   const scope = calls.filter((c) => c.runId === run.id)
@@ -181,7 +186,8 @@ export function CallTable({
       )}
       {waiting && (
         <p className="queryScope">
-          {all ? `실행 ${runs.length}/${runs.length}개 확인` : '선택한 실행'} · 대기 {rows.length}건
+          {scopeLabel ?? (all ? `실행 ${runs.length}/${runs.length}개 확인` : '선택한 실행')} · 대기{' '}
+          {rows.length}건
         </p>
       )}
       <div className="scrollTable">
@@ -194,9 +200,13 @@ export function CallTable({
               <th className="tPhase">{waiting ? '대기 사유' : '관측 단계'}</th>
               {!waiting && (
                 <th className="tTrace">
-                  <span title="현재 시각까지 최근 30초 동안 전송이 관측된 구간">
-                    최근 30초 <Info size={13} />
-                  </span>
+                  {live ? (
+                    '전송 시도'
+                  ) : (
+                    <span title="현재 시각까지 최근 30초 동안 전송이 관측된 구간">
+                      최근 30초 <Info size={13} />
+                    </span>
+                  )}
                 </th>
               )}
               <th
@@ -215,11 +225,17 @@ export function CallTable({
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.id} className={selected === c.id ? 'selected' : ''} onClick={() => select(c)}>
-                <td className="tSlot">{waiting ? duration(now - c.queuedAt) : (c.slot ?? '—')}</td>
+              <tr
+                key={rowId(c)}
+                className={selected === rowId(c) ? 'selected' : ''}
+                onClick={() => select(c)}
+              >
+                <td className="tSlot">
+                  {waiting ? duration(now < c.queuedAt ? null : now - c.queuedAt) : (c.slot ?? '—')}
+                </td>
                 <td className="tTask">
                   <button
-                    aria-current={selected === c.id || undefined}
+                    aria-current={selected === rowId(c) || undefined}
                     onClick={(e) => {
                       e.stopPropagation()
                       select(c)
@@ -241,12 +257,14 @@ export function CallTable({
                   <Status call={c} />
                 </td>
                 {!waiting && (
-                  <td className="tTrace">
-                    <Trace call={c} now={now} />
-                  </td>
+                  <td className="tTrace">{live ? c.tryNo + '차' : <Trace call={c} now={now} />}</td>
                 )}
                 <td className="tTime">
-                  {waiting ? (c.notBefore !== undefined ? clock(c.notBefore) : '—') : duration(first(c))}
+                  {waiting
+                    ? c.notBefore !== undefined
+                      ? (live ? kst : clock)(c.notBefore)
+                      : '—'
+                    : duration(first(c))}
                 </td>
               </tr>
             ))}
@@ -277,6 +295,7 @@ export function CallTable({
             )}
           </Empty>
         )}
+        {footer}
       </div>
     </>
   )

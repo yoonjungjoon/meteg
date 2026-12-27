@@ -9,7 +9,7 @@ members = [
     "crates/runtime",
     "crates/store",
 ]
-exclude = ["experiments/parallel-calls", "experiments/ui-sharing"]
+exclude = ["apps/desktop/src-tauri", "experiments/parallel-calls", "experiments/ui-sharing"]
 
 [workspace.package]
 version = "0.0.1"

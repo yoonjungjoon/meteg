@@ -1,3 +1,4 @@
+import { label } from '../labels'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -9,43 +10,113 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react'
-import type { Call, Run } from './simulation'
-import { clock, duration, events, first, group, status, type Tab } from './monitor'
+import type { Call, Run } from '../../simulation'
+import { priorCall, type Call as Row, type Run as Runner } from './model'
+import { kst } from '../../monitor'
+import { balance, money, latency } from '../../api/values'
+import { clock, duration, events, first, group, status, type Tab } from '../../monitor'
 import { Status, Empty } from './Calls'
 
-export function priorCall(c: Call, calls: Call[]) {
-  return calls.find((p) => p.runId === c.runId && c.turn === p.turn && p.tryNo === c.tryNo - 1)
-}
-
-export function WaitReason({ c, run, previous }: { c: Call; run: Run; previous?: Call }) {
-  const available = Math.max(0, run.budget - run.spent - run.held)
+export function WaitReason({ c, run, previous }: { c: Row; run: Runner; previous?: Row }) {
+  const costs = 'wire' in run ? run.wire.costs : null
   return (
     <div className="waitInfo">
       <strong>{status(c)}</strong>
-      {c.reason === 'rate_limited' ? (
+      {c.reason === 'rate_limited' || c.reason === 'retry_delay' ? (
         <>
           {previous?.httpStatus === 429 && <p>같은 턴의 이전 요청이 HTTP 429 응답을 받았습니다.</p>}
           <p>
             {c.notBefore !== undefined
-              ? `${clock(c.notBefore)} KST 이후에 다시 전송할 수 있습니다.`
-              : '제공자 한도가 풀릴 때까지 기다립니다.'}
+              ? `${(c.wire ? kst : clock)(c.notBefore)} KST 이후에 다시 전송할 수 있습니다.`
+              : '현재 재개 시각을 확인할 수 없습니다.'}
           </p>
         </>
       ) : c.reason === 'budget_exhausted' ? (
-        <p>
-          예산 ${run.budget.toFixed(2)} 중 확정 ${run.spent.toFixed(2)}, 예약 ${run.held.toFixed(2)}입니다.
-          현재 가용액은 ${available.toFixed(2)}입니다.
-        </p>
-      ) : c.reason === 'capacity' ? (
+        costs ? (
+          <p>
+            예산 {money(costs.budget_micro_usd)} 중 확정 {money(costs.spent_micro_usd)}, 예약{' '}
+            {money(costs.held_micro_usd)}입니다. 현재 가용액은 {money(balance(costs).available)}입니다.
+          </p>
+        ) : (
+          'budget' in run && (
+            <p>
+              예산 ${run.budget.toFixed(2)} 중 확정 ${run.spent.toFixed(2)}, 예약 ${run.held.toFixed(2)}
+              입니다. 현재 가용액은 ${Math.max(0, run.budget - run.spent - run.held).toFixed(2)}입니다.
+            </p>
+          )
+        )
+      ) : c.reason === 'capacity' || c.reason === 'target_full' ? (
         <p>점유가 운영 목표 아래로 내려가야 새 요청을 전송할 수 있습니다.</p>
       ) : (
-        <p>이 호출에 기록된 대기 사유가 없습니다. 전역 수치만으로 원인을 알 수 없습니다.</p>
+        <p>
+          {status(c) === '사유 미확인'
+            ? '전역 수치만으로 원인을 알 수 없습니다.'
+            : '이 전송에 적용되는 한도에 도달했습니다.'}
+          {c.notBefore && ' ' + kst(c.notBefore) + ' KST 이후에 다시 전송할 수 있습니다.'}
+        </p>
       )}
     </div>
   )
 }
 
-function Timing({ c, now }: { c: Call; now: number }) {
+function LiveTiming({ c }: { c: NonNullable<Row['wire']> }) {
+  const steps = [
+    ['헤더 수신', c.headers_ns],
+    ['첫 토큰', c.first_token_ns],
+    ['전송 종료', c.ended_ns],
+  ]
+  return (
+    <section className="timing">
+      <h3>호출 타임라인</h3>
+      <ol>
+        <li>
+          <i />
+          <span>대기열 진입</span>
+          <span>{kst(Number(c.queued_ms))} KST</span>
+        </li>
+        <li>
+          <i />
+          <span>발송 의도까지</span>
+          <span>
+            {duration(
+              c.intent_ms && BigInt(c.intent_ms) >= BigInt(c.queued_ms)
+                ? Number(BigInt(c.intent_ms) - BigInt(c.queued_ms))
+                : null,
+            )}
+          </span>
+        </li>
+        <li>
+          <i />
+          <span>전송 시작</span>
+          <span>{c.sent_ns === null ? '—' : '0 ms'}</span>
+        </li>
+        {steps.map(([name, at]) => (
+          <li key={name}>
+            <i />
+            <span>{name}</span>
+            <span>
+              {at && c.sent_ns ? '+' : ''}
+              {duration(latency(c.sent_ns, at))}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {c.reservation && (
+        <p className="helpText">
+          예약 {money(c.reservation.reserved_micro_usd)} ·{' '}
+          {c.reservation.state === 'uncertain'
+            ? '미확정'
+            : c.reservation.state === 'released'
+              ? '해제됨'
+              : c.reservation.actual_micro_usd
+                ? '확정 ' + money(c.reservation.actual_micro_usd)
+                : '정산 대기'}
+        </p>
+      )}
+    </section>
+  )
+}
+function Timing({ c, now }: { c: Row; now: number }) {
   const list = events(c)
   return (
     <section className="timing">
@@ -79,17 +150,28 @@ function Timing({ c, now }: { c: Call; now: number }) {
   )
 }
 
-interface DetailProps {
-  c: Call
-  run: Run
-  calls: Call[]
+interface DetailProps<T extends Row> {
+  c: T
+  run: Runner
+  children?: React.ReactNode
+  calls: T[]
   now: number
   close: () => void
-  select: (c: Call) => void
+  select: (c: T) => void
   show: (tab: Tab) => void
   mobile: boolean
 }
-export function Detail({ c, run, calls, now, close, show, select, mobile }: DetailProps) {
+export function Detail<T extends Row>({
+  c,
+  run,
+  calls,
+  now,
+  close,
+  show,
+  select,
+  mobile,
+  children,
+}: DetailProps<T>) {
   const prev = priorCall(c, calls)
   const [copied, setCopied] = useState(false)
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -131,6 +213,7 @@ export function Detail({ c, run, calls, now, close, show, select, mobile }: Deta
         <h3 className="detailTask">{c.task}</h3>
         <div className="subtle taskIds">
           {run.project} · {c.turn} · 작업 시도 {c.attempt}
+          {c.wire && <p>세션 {c.wire.session_id}</p>}
         </div>
         {c.phase === 'queued' && <WaitReason c={c} run={run} previous={prev} />}
         {c.httpStatus !== undefined && c.httpStatus >= 400 && (
@@ -146,10 +229,22 @@ export function Detail({ c, run, calls, now, close, show, select, mobile }: Deta
           <dd>{c.model}</dd>
           <dt>슬롯</dt>
           <dd>{c.slot ?? '—'}</dd>
+          {c.wire?.state === 'in_flight' && c.wire.sent_ns === null && (
+            <>
+              <dt>발송 의도</dt>
+              <dd>기록됨 · 송신 미확인</dd>
+            </>
+          )}
+          {c.wire?.reason && c.phase === 'failed' && (
+            <>
+              <dt>종료 사유</dt>
+              <dd>{label(c.wire.reason)}</dd>
+            </>
+          )}
           <dt>전송 시도</dt>
           <dd>{c.tryNo}차</dd>
         </dl>
-        <Timing c={c} now={now} />
+        {c.wire ? <LiveTiming c={c.wire} /> : <Timing c={c} now={now} />}
         {prev && (
           <button className="textButton prev" onClick={() => select(prev)}>
             이전 호출 · {prev.id}
@@ -166,6 +261,7 @@ export function Detail({ c, run, calls, now, close, show, select, mobile }: Deta
             로그 보기
           </button>
         </div>
+        {children}
       </div>
     </aside>
   )

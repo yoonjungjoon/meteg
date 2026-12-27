@@ -140,7 +140,7 @@ fn owner(conn: &Connection, lease: &Lease, now: i64) -> Result<Owner> {
     })
 }
 
-fn add_artifact(
+pub(crate) fn add_artifact(
     tx: &Transaction<'_>,
     run: &str,
     kind: &str,

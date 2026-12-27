@@ -1,0 +1,246 @@
+.connect {
+  margin: auto;
+  max-width: 40rem;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px;
+  gap: 16px;
+}
+.connect h1,
+.connection,
+.liveNotice,
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.connection {
+  color: var(--muted);
+  font-size: var(--helper);
+}
+.connection svg {
+  color: var(--stream);
+}
+.live,
+.liveDialog {
+  overflow-wrap: anywhere;
+}
+.liveNotice {
+  padding: 6px 24px;
+  color: var(--action);
+  background: var(--selected);
+  justify-content: space-between;
+}
+.live .runTitle {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-top: 12px;
+}
+.live .runTitle h2,
+.live .runTitle code,
+.live .copyId code,
+.live .projects .runList button span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.live .runTitle h2 {
+  max-width: min(100%, 32rem);
+}
+.live .runTitle code {
+  max-width: 9rem;
+}
+.live .runTitle .danger {
+  margin-left: auto;
+}
+.live .copyId {
+  min-width: 0;
+}
+.live .detail .danger {
+  margin-top: 12px;
+}
+.live .runList button {
+  min-width: 0;
+}
+.live .runSwitch {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.live .budget {
+  padding: 0 24px;
+  color: var(--muted);
+  font-size: var(--helper);
+}
+.live .budget[open] {
+  max-height: 8rem;
+  overflow: auto;
+}
+.live summary,
+.liveDialog summary {
+  cursor: pointer;
+  min-height: 24px;
+}
+.live summary:hover,
+.liveDialog summary:hover {
+  color: var(--action);
+}
+.live .alternate {
+  padding-top: 12px;
+}
+.liveDialog input,
+.liveDialog select,
+textarea,
+.pick select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: 7px;
+}
+textarea {
+  resize: vertical;
+}
+summary:focus-visible,
+textarea:focus-visible,
+pre:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.55;
+}
+.live .tPhase {
+  width: 132px;
+}
+.live .tTrace {
+  width: 12%;
+}
+.live .callTable {
+  font-size: var(--table);
+}
+.loadMore {
+  display: flex;
+  margin: 8px auto;
+}
+.danger {
+  color: var(--danger);
+}
+.pick {
+  align-items: end;
+  margin: 12px 0;
+}
+.pick label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  flex: 1 1 11rem;
+}
+.question {
+  margin: 12px 0;
+}
+.question textarea {
+  margin: 8px 0;
+}
+.dag {
+  display: flex;
+  gap: 16px;
+  overflow: auto;
+  max-height: 65vh;
+}
+.dag > div {
+  flex: 1 0 15rem;
+}
+.dag .listRow {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 12px;
+}
+.dag .related {
+  background: var(--tint);
+}
+.dag button[aria-current] {
+  background: var(--selected);
+  color: var(--action);
+}
+.taskFocus {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.live pre {
+  font:
+    var(--helper)/1.7 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.live details {
+  margin-block: 4px;
+}
+@container (max-width:600px) {
+  .live .budget {
+    padding-inline: 16px;
+  }
+  .live .tPhase {
+    width: 112px;
+  }
+}
+@media (max-width: 639px) {
+  .connection,
+  .liveNotice {
+    font-size: var(--helper);
+  }
+  .live .runTitle .danger {
+    margin-left: 0;
+  }
+  .live .tPhase {
+    width: 110px;
+  }
+  .liveDialog .dialogActions {
+    flex-wrap: wrap;
+  }
+}
+.preview,
+.logView {
+  max-height: 48vh;
+  overflow: auto;
+  padding: 12px;
+  margin: 10px 0;
+  background: var(--canvas);
+  font-size: var(--helper);
+}
+.logView pre {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 22px;
+  margin: 0;
+}
+.logView:focus-visible {
+  outline: 2px solid var(--action);
+}
+.checkRow {
+  border-block-start: 1px solid var(--line);
+  padding: 12px 0;
+}
+.pick input {
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: 7px;
+  max-width: 100%;
+}
+
+.assessment .artifactInfo,
+.assessment h3:not(:first-child) {
+  margin-top: 20px;
+}
+.assessment .evidenceButton {
+  margin-inline-start: 12px;
+}

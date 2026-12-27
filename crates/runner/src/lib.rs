@@ -1,9 +1,10 @@
 //! Read-only repository discovery and base resolution for the coordinator.
 use anyhow::{Context, Result, ensure};
-use meteg_runtime::ports::Repository;
+use meteg_runtime::{Rejection, ports::Repository};
 use std::{
+    io::Read,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 pub struct Git;
@@ -42,12 +43,75 @@ impl Git {
         ensure!(canonical.is_dir(), "invalid Git common directory");
         Ok(canonical)
     }
+
+    /// Use the exact local ref that create_run can resolve and check again.
+    /// Detached or unborn branches have no valid base to offer.
+    pub fn base(dir: &Path) -> Result<(String, String)> {
+        let branch = query(
+            git().arg("--git-dir").arg(dir),
+            &["symbolic-ref", "--quiet", "HEAD"],
+        )?;
+        let sha = Git.resolve(dir, &branch)?;
+        Ok((branch, sha))
+    }
+
+    /// Read only the pinned objects; never consult the working tree, a
+    /// configured text converter, an external diff driver or a moving ref.
+    pub fn diff(dir: &Path, base: &str, head: &str) -> Result<(String, bool)> {
+        const MAX: usize = 64 * 1024;
+        for sha in [base, head] {
+            ensure!(
+                matches!(sha.len(), 40 | 64)
+                    && sha
+                        .bytes()
+                        .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                "invalid diff commit"
+            );
+        }
+        let mut child = git()
+            .arg("--git-dir")
+            .arg(dir)
+            .args([
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--no-color",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                base,
+                head,
+                "--",
+            ])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut data = Vec::new();
+        let read = child
+            .stdout
+            .take()
+            .expect("piped diff")
+            .take(MAX as u64 + 1)
+            .read_to_end(&mut data);
+        let truncated = data.len() > MAX;
+        if truncated || read.is_err() {
+            let _ = child.kill();
+        }
+        let status = child.wait()?;
+        read?;
+        ensure!(truncated || status.success(), "git diff failed");
+        let valid = std::str::from_utf8(&data).map_or_else(|err| err.valid_up_to(), str::len);
+        let preview = std::str::from_utf8(&data[..valid])?;
+        let end = preview.floor_char_boundary(MAX.min(valid));
+        Ok((preview[..end].to_owned(), end < data.len()))
+    }
 }
 
 impl Repository for Git {
     fn resolve(&self, git_common_dir: &Path, base_ref: &str) -> Result<String> {
-        ensure!(base_ref.starts_with("refs/"), "expected a full Git ref");
-        query(&mut git(), &["check-ref-format", base_ref])?;
+        ensure!(base_ref.starts_with("refs/"), Rejection::Invalid);
+        query(&mut git(), &["check-ref-format", base_ref]).map_err(|_| Rejection::Invalid)?;
         ensure!(git_common_dir.is_dir(), "invalid Git common directory");
         let repo = || {
             let mut cmd = git();
@@ -56,7 +120,8 @@ impl Repository for Git {
         };
         // show-ref --verify requires the exact reference. Peel the observed
         // object, never a second read of a possibly moved branch or tag.
-        let object = query(&mut repo(), &["show-ref", "--verify", "--hash", base_ref])?;
+        let object = query(&mut repo(), &["show-ref", "--verify", "--hash", base_ref])
+            .map_err(|_| Rejection::BaseChanged)?;
         let commit = query(
             &mut repo(),
             &[
@@ -78,6 +143,43 @@ impl Repository for Git {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn preview_uses_commits_not_worktree_and_limits_output() -> Result<()> {
+        let dir = tempdir()?;
+        let run = |args: &[&str]| {
+            query(
+                git().current_dir(dir.path()).args([
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                ]),
+                args,
+            )
+        };
+        run(&["init", "-b", "branch"])?;
+        let repo = Git::common_dir(dir.path())?;
+        assert!(Git::base(&repo).is_err());
+        run(&["commit", "--allow-empty", "-m", "initial"])?;
+        let (branch, base) = Git::base(&repo)?;
+        assert_eq!(branch, "refs/heads/branch");
+        let path = dir.path().join("file");
+        std::fs::write(&path, "committed\n")?;
+        run(&["add", "file"])?;
+        run(&["commit", "-m", "change"])?;
+        let (_, head) = Git::base(&repo)?;
+        std::fs::write(&path, "working tree only\n".repeat(8192))?;
+        let (patch, truncated) = Git::diff(&repo, &base, &head)?;
+        assert!(!truncated);
+        assert!(patch.contains("+committed"));
+        assert!(!patch.contains("working tree"));
+        run(&["commit", "-am", "large"])?;
+        assert!(Git::diff(&repo, &base, &Git::base(&repo)?.1)?.1);
+        assert!(Git::diff(&repo, &base, "HEAD").is_err());
+        assert!(Git::diff(&repo, &base, &"0".repeat(40)).is_err());
+        Ok(())
+    }
 
     #[test]
     fn linked_worktrees_share_an_identity_and_refs_resolve_locally() -> Result<()> {

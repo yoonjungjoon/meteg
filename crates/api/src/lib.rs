@@ -1,5 +1,5 @@
-//! Command and admission wire adapters. Parse directly into typed records to reject duplicate
-//! keys before any map can overwrite them. HTTP transport belongs to M3.
+//! Meteg v1 wire contract and authenticated HTTP transport.
+pub mod dto;
 
 use meteg_core::{AttemptId, CommandId, TaskId, U63};
 use meteg_runtime::{Cancel, CancelTarget, CreateRun, Response};
@@ -272,3 +272,9 @@ mod tests {
         Ok(())
     }
 }
+
+pub mod auth;
+mod events;
+mod server;
+use server::Fault;
+pub use server::{Backend, Page, Replay, Write, router};

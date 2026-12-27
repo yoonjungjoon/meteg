@@ -1,6 +1,15 @@
-import type { Call, Phase, Scenario, sample } from './simulation'
+import type { Call, Phase } from './features/activity/model'
+import { latency } from './api/values'
+import type { Scenario } from './simulation'
 
-export type Frame = ReturnType<typeof sample>
+export type Frame = {
+  target: number
+  occupied: number
+  sending: number
+  streaming: number
+  queued: number | bigint
+  now: number
+}
 export type Group = 'active' | 'waiting' | 'ended'
 export type Tab = 'calls' | 'tasks' | 'logs' | 'review'
 
@@ -31,9 +40,20 @@ const phases: Record<Phase, string> = {
   failed: '실패',
 }
 export function status(c: Call) {
+  const wire = c.wire
+  if (wire?.state === 'in_flight' && wire.sent_ns === null) return '송신 미확인'
+  if (wire?.state === 'cancelled') return '취소됨'
+  if (wire?.state === 'interrupted') return '중단됨'
+  if (wire?.state === 'unknown' || wire?.reason === 'transport_unknown') return '실행 미확인'
   if (c.phase === 'queued') {
     if (c.reason === 'rate_limited') return '제공자 한도'
-    if (c.reason === 'capacity') return '빈자리 대기'
+    if (c.reason === 'capacity' || c.reason === 'target_full') return '빈자리 대기'
+    if (c.reason === 'retry_delay') return '재개 대기'
+    if (c.reason === 'input_tpm') return '입력 토큰 한도'
+    if (c.reason === 'output_tpm') return '출력 토큰 한도'
+    if (c.reason === 'rpm_limit') return '분당 요청 한도'
+    if (c.reason === 'concurrency_limit') return '동시 전송 한도'
+    if (c.reason === 'budget_reserved') return '예산 예약 중'
     if (c.reason === 'budget_exhausted') return '예산 부족'
   }
   return phases[c.phase]
@@ -43,12 +63,18 @@ export function clock(ms: number) {
   return new Date(ms + 43_200_000).toISOString().slice(11, 19)
 }
 
+export function kst(ms: number) {
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > 8640000000000000) return '—'
+  return new Date((ms % 86_400_000) + 32_400_000).toISOString().slice(11, 19)
+}
+
 export function duration(ms: number | null) {
   if (ms === null) return '—'
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)}초`
 }
 
 export function first(c: Call) {
+  if (c.wire) return latency(c.wire.sent_ns, c.wire.first_token_ns)
   return c.firstAt !== null && c.sentAt !== null ? c.firstAt - c.sentAt : null
 }
 

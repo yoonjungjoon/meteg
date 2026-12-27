@@ -9,6 +9,7 @@ import {
   FolderOpen,
   History,
   Moon,
+  LogOut,
   PanelLeft,
   Play,
   Plus,
@@ -17,15 +18,28 @@ import {
   X,
 } from 'lucide-react'
 import type { Call, Run, Scenario } from './simulation'
+import type { Run as DisplayRun } from './features/activity/model'
 import { clock, group, scenarios } from './monitor'
-import { Empty, Status } from './Calls'
+import { Empty, Status } from './features/activity/Calls'
 
 export type DialogName = 'reviews' | 'history' | 'new' | 'projects'
 export const reviews = [
   { runId: 'run-41', name: '정산 결과의 반올림 기준 검토' },
   { runId: 'run-39', name: '필터 회귀 테스트 결과 검토' },
 ]
-export function Header({ open, home }: { open: (name: DialogName) => void; home: () => void }) {
+export function Header({
+  open,
+  home,
+  pending = reviews.length,
+  logout,
+  create = true,
+}: {
+  open: (name: DialogName) => void
+  home: () => void
+  pending?: number
+  logout?: () => void
+  create?: boolean
+}) {
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -45,7 +59,7 @@ export function Header({ open, home }: { open: (name: DialogName) => void; home:
         </button>
         <button onClick={() => open('reviews')}>
           <ClipboardCheck />
-          검토 대기 <span className="count">{reviews.length}</span>
+          검토 대기 <span className="count">{pending}</span>
         </button>
         <button onClick={() => open('history')}>
           <History />
@@ -61,7 +75,12 @@ export function Header({ open, home }: { open: (name: DialogName) => void; home:
         >
           {dark ? <Sun size={19} /> : <Moon size={18} />}
         </button>
-        <button className="primary" onClick={() => open('new')}>
+        {logout && (
+          <button className="iconButton" title="로그아웃" aria-label="로그아웃" onClick={logout}>
+            <LogOut size={18} />
+          </button>
+        )}
+        <button className="primary" disabled={!create} onClick={() => open('new')}>
           <Plus size={17} />새 실행
         </button>
       </div>
@@ -69,15 +88,15 @@ export function Header({ open, home }: { open: (name: DialogName) => void; home:
   )
 }
 
-export function Projects({
+export function Projects<T extends DisplayRun>({
   runs,
   run,
   select,
   compact = false,
 }: {
-  runs: Run[]
-  run: Run
-  select: (run: Run) => void
+  runs: T[]
+  run: T
+  select: (run: T) => void
   compact?: boolean
 }) {
   const [collapsed, setCollapsed] = useState<string[]>([])
@@ -87,7 +106,7 @@ export function Projects({
     (r.project + ' ' + r.goal).toLowerCase().includes(query.trim().toLowerCase()),
   )
   const projects = Array.from(new Set(matches.map((r) => r.project)))
-  useEffect(() => setCollapsed((old) => old.filter((item) => item !== run.project)), [run])
+  useEffect(() => setCollapsed((old) => old.filter((item) => item !== run.project)), [run.project])
   return (
     <div className="projects">
       {!compact && (
@@ -314,7 +333,7 @@ export function Overlay({
   )
 }
 
-export function ProjectSwitch({ open, run }: { open: () => void; run: Run }) {
+export function ProjectSwitch({ open, run }: { open: () => void; run: DisplayRun }) {
   return (
     <button className="runSwitch standard" onClick={open}>
       <PanelLeft size={16} />

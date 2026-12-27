@@ -97,6 +97,6 @@ Ubuntu 24.04의 WebKitGTK 2.52.6 창과 Chrome 159에서 같은 Rust 서버와 V
 - 별도 HTTP 클라이언트 두 개로 동시에 승인한 실험 10회에서 매회 성공 한 건과 충돌 한 건을 확인했다.
 - 양쪽에서 1만 행 중 마지막 행까지 이동했고 관측 시 DOM에는 16행이 있었다. 그래프 노드 4개·연결 4개, 코드 편집기 2개·변경 구간 1개, xterm의 한글 출력 버퍼를 확인했다. 실시간 처리량 벤치마크는 아니다.
 - 이 실험은 메모리 상태와 [Tokio watch](https://docs.rs/tokio/latest/tokio/sync/watch/)의 최신 값 전달을 사용한다. 이벤트 전체 재생, SQLite 영속성, 인증, 실제 에이전트·PTY는 구현 범위에 포함하지 않았다.
-- Tauri 패키지 자체를 빌드하지 않았다. 현재 Ubuntu 환경에는 런타임이 있지만 [Tauri Linux 빌드에 필요한](https://v2.tauri.app/start/prerequisites/) `libwebkit2gtk-4.1-dev`가 확인되지 않았다. 실제 한글 IME 조합과 Enter 중복 전송, Wayland, Windows·macOS, 앱 종료와 서비스 재시작을 다음 검증 대상으로 둔다.
+- 초기 실험은 WebKitGTK 창을 사용했다. 이어서 [M3 공용 UI](IMPLEMENTATION.md#m3-실행과-검증)에서 [Tauri 2 셸](apps/desktop/src-tauri/src/main.rs)을 빌드하고 실제 데몬의 인증·SQLite·HTTP·SSE에 연결했다. Linux Xvfb에서 Chrome의 실행 생성, Tauri의 작업 취소와 재접속, 두 창의 승인 경합을 확인했다. 브라우저 자동 시험에서 조합 이벤트를 재현했으며 실제 한글 입력기, Wayland, Windows·macOS와 설치 패키지는 추가 확인 대상이다.
 
 검토 기준일은 2026-12-27이다. Tauri 3 상태와 프리릴리스 라이브러리는 도입 시 다시 확인한다.

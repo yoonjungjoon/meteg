@@ -1,5 +1,6 @@
 [package]
 name = "metegd"
+default-run = "metegd"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,9 +23,11 @@ serde_json.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 
-[dev-dependencies]
 axum.workspace = true
 tokio-stream.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
 rusqlite = { workspace = true, features = ["functions"] }
 
 [[example]]

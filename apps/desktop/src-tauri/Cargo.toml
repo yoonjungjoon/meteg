@@ -1,0 +1,16 @@
+[package]
+name = "meteg-desktop"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+license = "Apache-2.0"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+
+[profile.dev]
+debug = 0

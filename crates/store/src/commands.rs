@@ -13,6 +13,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::Store;
+mod action;
+mod tasks;
+pub(crate) use action::REVIEWABLE;
+pub(crate) use tasks::{pending_inputs, retry_allowed};
 
 impl Store {
     /// Trusted bootstrap, not an API for registering arbitrary paths. The daemon
@@ -231,7 +235,7 @@ impl CommandStore for Store {
                 state: RunState::Planning,
                 effect: Effect::Created,
             };
-            finish(tx, &key, receipt, recovery::PLAN, json!({}), now)
+            finish(tx, &key, receipt, Some(recovery::PLAN), json!({}), now)
         })
     }
 
@@ -303,7 +307,9 @@ impl CommandStore for Store {
                 state: next,
                 effect: Effect::CancellationRequested,
             };
-            finish(tx, &key, receipt, kind, payload, now)
+            let response = finish(tx, &key, receipt, Some(kind), payload, now)?;
+            tasks::invalidate_inputs(tx, response.receipt.run_id.as_str(), now)?;
+            Ok(response)
         })
     }
 }
@@ -339,7 +345,12 @@ fn cancel_task(
     )?;
     ensure!(updated == 1, Rejection::AttemptChanged);
 
-    // Descendants can no longer rely on the cancelled task's output.
+    revoke_descendants(tx, run, task)?;
+    Ok(json!({"task_id": task, "attempt_id": attempt}))
+}
+
+fn revoke_descendants(tx: &Transaction<'_>, run: &str, task: &str) -> Result<()> {
+    // Descendants can no longer rely on the revoked task's output.
     tx.execute(
         "WITH RECURSIVE children(id) AS (
              SELECT task_id FROM dependencies WHERE run_id=?1 AND parent_id=?2
@@ -351,14 +362,14 @@ fn cancel_task(
          WHERE task_id IN (SELECT id FROM children) AND state<>'cancelled'",
         [run, task],
     )?;
-    Ok(json!({"task_id": task, "attempt_id": attempt}))
+    Ok(())
 }
 
 fn finish(
     tx: &Transaction<'_>,
     key: &CommandKey,
     receipt: Receipt,
-    kind: &str,
+    dispatch: Option<&str>,
     payload: Value,
     now: i64,
 ) -> Result<Response> {
@@ -366,20 +377,27 @@ fn finish(
     let principal = key.principal.as_str();
     let command = key.command.as_str();
     let rev = receipt.revision.get();
-    let (action, event, expected) = match kind {
-        recovery::PLAN => ("create", "run.created", None),
-        recovery::CANCEL_TASK => ("cancel", "task.cancelled", Some(rev - 1)),
-        recovery::CANCEL_RUN => ("cancel", "run.cancelling", Some(rev - 1)),
-        _ => unreachable!(),
+    let (action, event, code) = match receipt.effect {
+        Effect::Created => ("create", "run.created", 202),
+        Effect::CancellationRequested if dispatch == Some(recovery::CANCEL_TASK) => {
+            ("cancel", "task.cancelled", 202)
+        }
+        Effect::CancellationRequested => ("cancel", "run.cancelling", 202),
+        Effect::RetryQueued => ("retry_task", "task.retry_queued", 202),
+        Effect::InputRecorded => ("provide_input", "input.answered", 202),
+        Effect::ApprovalRecorded => ("approve", "check.approved", 200),
+        Effect::Rejected => ("reject", "candidate.rejected", 200),
+        Effect::Accepted => ("approve", "run.accepted", 200),
     };
+    let expected = (receipt.effect != Effect::Created).then_some(rev - 1);
     let body = serde_json::to_string(&receipt)?;
     tx.execute(
         "INSERT INTO commands(
              principal_id, command_id, run_id, kind, request_digest, expected_revision,
              response_code, response_json, created_ms
-         ) VALUES(?, ?, ?, ?, ?, ?, 202, ?, ?)",
+         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
-            principal, command, id, action, key.digest, expected, body, now
+            principal, command, id, action, key.digest, expected, code, body, now
         ],
     )?;
     let payload = payload.to_string();
@@ -388,18 +406,20 @@ fn finish(
          VALUES(?, ?, ?, ?, ?, ?, ?)",
         params![id, rev, event, payload, principal, command, now],
     )?;
-    let event_id = tx.last_insert_rowid();
-    tx.execute(
-        "INSERT INTO outbox(dispatch_id, event_id, kind, effect_key, payload_json, state, not_before_ms)
-         VALUES(?, ?, ?, ?, ?, 'pending', ?)",
-        params![
-            Uuid::new_v4().to_string(),
-            event_id,
-            kind,
-            format!("{kind}/{id}/{rev}"),
-            payload,
-            now,
-        ],
-    )?;
-    Ok(Response::from_receipt(202, receipt))
+    if let Some(kind) = dispatch {
+        let event_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO outbox(dispatch_id, event_id, kind, effect_key, payload_json, state, not_before_ms)
+             VALUES(?, ?, ?, ?, ?, 'pending', ?)",
+            params![
+                Uuid::new_v4().to_string(),
+                event_id,
+                kind,
+                format!("{kind}/{id}/{rev}"),
+                payload,
+                now,
+            ],
+        )?;
+    }
+    Ok(Response::from_receipt(code, receipt))
 }

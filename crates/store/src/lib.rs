@@ -4,11 +4,13 @@ mod claims;
 mod commands;
 mod db;
 mod events;
+pub mod read;
 mod recovery;
+mod trial;
 
 pub use artifacts::{ArtifactStore, Blob};
 pub use db::Database;
-pub use events::Event;
+pub use events::{Event, EventWindow};
 
 use anyhow::{Result, ensure};
 use rusqlite::{Transaction, params};

@@ -65,7 +65,7 @@ impl Store {
             let mut query = tx.prepare(
                 "SELECT o.dispatch_id, o.kind, e.run_id
                  FROM outbox o JOIN events e USING(event_id)
-                 WHERE o.state='pending' AND o.not_before_ms<=? AND o.kind IN (?, ?, ?)
+                 WHERE o.state='pending' AND o.not_before_ms<=? AND o.kind IN (?, ?, ?, ?)
                    AND (o.kind=?2 OR NOT EXISTS (
                        SELECT 1 FROM calls c JOIN turns t USING(turn_id)
                        JOIN attempts a USING(attempt_id) JOIN tasks k USING(task_id)
@@ -80,7 +80,8 @@ impl Store {
                         now,
                         recovery::PLAN,
                         recovery::CANCEL_RUN,
-                        recovery::CANCEL_TASK
+                        recovery::CANCEL_TASK,
+                        recovery::REQUEUE,
                     ],
                     dispatch,
                 )?
@@ -94,7 +95,7 @@ impl Store {
                 )?;
                 ensure!(claimed == 1, "dispatch lost");
 
-                apply_local_effect(tx, &kind, &run, now)?;
+                apply_local_effect(tx, &kind, &run, &id, now)?;
 
                 let completed = tx.execute(
                     "UPDATE outbox SET state='done', lease_until_ms=NULL
@@ -112,7 +113,13 @@ fn dispatch(row: &Row<'_>) -> rusqlite::Result<(String, String, String)> {
     Ok((row.get(0)?, row.get(1)?, row.get(2)?))
 }
 
-fn apply_local_effect(tx: &Transaction<'_>, kind: &str, run: &str, now: i64) -> Result<()> {
+fn apply_local_effect(
+    tx: &Transaction<'_>,
+    kind: &str,
+    run: &str,
+    dispatch: &str,
+    now: i64,
+) -> Result<()> {
     match kind {
         recovery::PLAN => {
             let started = tx.execute(
@@ -130,9 +137,26 @@ fn apply_local_effect(tx: &Transaction<'_>, kind: &str, run: &str, now: i64) -> 
                 event(tx, run, "run.started", json!({}), now)?;
             }
         }
-        recovery::CANCEL_RUN | recovery::CANCEL_TASK => {
+        recovery::CANCEL_RUN | recovery::CANCEL_TASK | recovery::REQUEUE => {
             if drain_cancelled(tx, run, now)? {
                 block(tx, run, now)?;
+            } else if kind == recovery::REQUEUE {
+                // A concurrent cancel, new generation, or invalidated parent fences this intent.
+                let ready = tx.prepare(
+                    "UPDATE tasks SET state='ready', ready_ms=?1
+                     WHERE run_id=?2 AND state='waiting' AND current_attempt_id IS NULL
+                       AND EXISTS (SELECT 1 FROM runs WHERE run_id=?2 AND state='running')
+                       AND EXISTS (SELECT 1 FROM outbox o WHERE o.dispatch_id=?3
+                            AND tasks.task_id=json_extract(o.payload_json,'$.task_id')
+                            AND CAST(tasks.generation AS TEXT)=json_extract(o.payload_json,'$.generation'))
+                       AND NOT EXISTS (SELECT 1 FROM dependencies d JOIN tasks p ON p.task_id=d.parent_id
+                            WHERE d.task_id=tasks.task_id AND p.state<>'submitted')
+                     RETURNING task_id")?
+                    .query_map(params![now, run, dispatch], |r| r.get::<_,String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                for task in ready {
+                    event(tx, run, "task.ready", json!({"task_id":task}), now)?;
+                }
             } else if kind == recovery::CANCEL_RUN {
                 let cancelled = tx.execute(
                     "UPDATE runs SET state='cancelled', updated_ms=?

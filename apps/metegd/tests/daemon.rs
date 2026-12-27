@@ -235,3 +235,38 @@ fn refuses_unsafe_state_paths_and_incompatible_database_without_advertising() {
     let file = File::open(dir.join("daemon.lock")).unwrap();
     file.try_lock().unwrap();
 }
+
+#[test]
+fn broker_startup_validates_loopback_and_drains_before_shutdown() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("private");
+    for args in [
+        ["--mock-url", "https://example.invalid", "--target", "8"],
+        ["--mock-url", "http://127.0.0.1:9/", "--target", "17"],
+    ] {
+        let result = invoke(command(&dir).args(args));
+        assert!(!result.status.success());
+        assert!(!dir.join("daemon.json").exists());
+    }
+    // Starting a configured broker must not send any requests by itself.
+    let mut process = Process(
+        command(&dir)
+            .args([
+                "serve",
+                "--mock-url",
+                "http://127.0.0.1:9/",
+                "--target",
+                "8",
+            ])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    process.ready(&dir);
+    assert!(invoke(command(&dir).arg("status")).status.success());
+    process.stop();
+    let db =
+        Connection::open_with_flags(dir.join("meteg.sqlite3"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    assert_eq!(db.query_row("SELECT (SELECT count(*) FROM daemon_epochs WHERE stopped_ms IS NULL) + (SELECT count(*) FROM calls)",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+}

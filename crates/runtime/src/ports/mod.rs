@@ -1,4 +1,6 @@
 //! Capabilities passed into the coordinator by the application.
+mod calls;
+pub use calls::*;
 mod timing;
 pub use timing::CallTiming;
 
@@ -17,7 +19,7 @@ pub struct Claim {
     pub now_ms: i64,
     pub lease_until_ms: i64,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Lease {
     pub run_id: RunId,
     pub task_id: TaskId,
@@ -26,7 +28,7 @@ pub struct Lease {
     pub epoch_id: EpochId,
     pub actor_id: String,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ActiveTurn {
     pub session_id: SessionId,
     pub turn_id: TurnId,
@@ -39,18 +41,6 @@ pub trait AttemptStore {
     fn heartbeat(&self, lease: &Lease, now_ms: i64, lease_until_ms: i64) -> Result<()>;
     fn open_turn(&self, lease: &Lease, now_ms: i64, context: Value) -> Result<ActiveTurn>;
     fn submit(&self, lease: &Lease, now_ms: i64, manifest: Value) -> Result<ArtifactId>;
-}
-
-// These ports are not enabled in M1. Neither the API nor a planner can send directly.
-pub struct TurnRequest {
-    pub lease: Lease,
-    pub turn: ActiveTurn,
-    pub model: String,
-    pub max_output_tokens: u32,
-    pub deadline_ms: i64,
-}
-pub trait ModelBroker {
-    fn submit(&self, request: TurnRequest) -> Result<CallId>;
 }
 
 pub struct ToolRequest {

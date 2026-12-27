@@ -89,7 +89,12 @@ impl<S: CommandStore> Coordinator<S> {
         if let Some(reply) = self.store.replay(&key)? {
             return Ok(reply);
         }
-        self.store.cancel(key, run.clone(), request, now_ms)
+        let reply = self.store.cancel(key, run.clone(), request, now_ms)?;
+        // Submission rights are revoked durably before interrupting transport.
+        if let Some(broker) = &self.broker {
+            broker.wake();
+        }
+        Ok(reply)
     }
 }
 

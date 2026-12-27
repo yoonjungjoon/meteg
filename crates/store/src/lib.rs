@@ -1,4 +1,5 @@
 mod artifacts;
+mod calls;
 mod claims;
 mod commands;
 mod db;

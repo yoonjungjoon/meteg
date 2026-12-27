@@ -4,14 +4,42 @@ use meteg_runtime::ports::CallTiming;
 /// Observed peak of completed HTTP intervals within one daemon epoch.
 /// Input is one record per call. Missing endpoints do not prove overlap.
 pub fn peak_sent(epoch: &EpochId, calls: &[CallTiming]) -> usize {
+    peak(calls.iter().filter_map(|c| c.sent_interval(epoch)))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Overlap {
+    pub sending: usize,
+    pub streaming: usize,
+    pub after_first_token: usize,
+    pub incomplete: usize,
+}
+
+/// Missing observations never get filled from a different clock, stage or epoch.
+pub fn overlap(epoch: &EpochId, calls: &[CallTiming]) -> Overlap {
+    let stage = |marker: fn(&CallTiming) -> Option<meteg_core::U63>| {
+        peak(calls.iter().filter_map(|call| {
+            let sent = call.sent_interval(epoch)?;
+            let start = marker(call)?.get();
+            sent.contains(&start).then_some(start..sent.end)
+        }))
+    };
+    Overlap {
+        sending: peak_sent(epoch, calls),
+        streaming: stage(|c| c.headers_ns),
+        after_first_token: stage(|c| c.first_token_ns),
+        incomplete: calls
+            .iter()
+            .filter(|c| c.epoch_id.as_ref() == Some(epoch) && c.sent_interval(epoch).is_none())
+            .count(),
+    }
+}
+
+fn peak(intervals: impl Iterator<Item = std::ops::Range<i64>>) -> usize {
     let mut edges = Vec::new();
-    for call in calls {
-        if let Some(span) = call.sent_interval(epoch)
-            && !span.is_empty()
-        {
-            edges.push((span.start, true));
-            edges.push((span.end, false));
-        }
+    for span in intervals.filter(|s| !s.is_empty()) {
+        edges.push((span.start, true));
+        edges.push((span.end, false));
     }
     // A release sorts before a send at the same instant: [sent, ended).
     edges.sort_unstable();
@@ -44,6 +72,32 @@ mod tests {
             first_token_ns: None,
             ended_ms: None,
         }
+    }
+
+    #[test]
+    fn stream_peaks_require_observed_headers_and_tokens_in_the_same_epoch() {
+        let mut first = timing("a", 1, Some(7));
+        first.headers_ns = Some(2.try_into().unwrap());
+        first.first_token_ns = Some(6.try_into().unwrap());
+        let mut second = timing("a", 2, Some(6));
+        second.headers_ns = Some(3.try_into().unwrap());
+        second.first_token_ns = Some(4.try_into().unwrap());
+        let rows = [
+            first,
+            second,
+            timing("a", 3, Some(5)),
+            timing("a", 3, None),
+            timing("b", 1, Some(9)),
+        ];
+        assert_eq!(
+            overlap(&"a".into(), &rows),
+            Overlap {
+                sending: 3,
+                streaming: 2,
+                after_first_token: 1,
+                incomplete: 1
+            }
+        );
     }
 
     #[test]

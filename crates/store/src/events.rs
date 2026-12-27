@@ -63,7 +63,12 @@ impl Store {
         );
         self.db.read(|conn| {
             let mut query = conn.prepare(
-                "SELECT event_id,revision,kind,payload_json FROM events
+                // The queue's durable request includes internal routing aliases.
+                // Subscribers receive only IDs, never the broker's replay data.
+                "SELECT event_id,revision,kind,
+                        CASE WHEN source_id='model.queue' THEN json_object('call_id',source_event_id)
+                             ELSE payload_json END
+                 FROM events
                 WHERE run_id=? AND event_id>? ORDER BY event_id LIMIT ?",
             )?;
             let mut rows = query.query(params![run.as_str(), cursor, limit])?;

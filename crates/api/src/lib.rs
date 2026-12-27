@@ -1,4 +1,4 @@
-//! M1 wire adapters. Parse directly into typed records to reject duplicate
+//! Command and admission wire adapters. Parse directly into typed records to reject duplicate
 //! keys before any map can overwrite them. HTTP transport belongs to M3.
 
 use meteg_core::{AttemptId, CommandId, TaskId, U63};
@@ -85,6 +85,33 @@ pub fn receipt_body(response: &Response) -> Result<Vec<u8>> {
     serde_json::to_vec(&response.receipt)
 }
 
+/// M3 can forward this response directly. There is no reservation and no
+/// call ID when a new submission is rejected due to saturation.
+pub fn queue_full_response(
+    rejection: meteg_runtime::ports::QueueFull,
+    request_id: &str,
+) -> Result<http::Response<Vec<u8>>> {
+    use meteg_runtime::ports::QueueFull;
+    if !meteg_core::valid_id(request_id) {
+        return Err(Error::custom("invalid request id"));
+    }
+    let body = serde_json::to_vec(&serde_json::json!({
+        "type":"urn:meteg:problem:queue_full",
+        "status":QueueFull::STATUS,
+        "title":"모델 호출 대기열이 가득 찼습니다",
+        "detail":"잠시 후 다시 요청하세요. 접수한 작업은 계속 진행됩니다.",
+        "code":rejection.to_string(),
+        "request_id":request_id,
+        "retryable":true,
+    }))?;
+    http::Response::builder()
+        .status(QueueFull::STATUS)
+        .header(http::header::RETRY_AFTER, QueueFull::RETRY_AFTER_SECS)
+        .header(http::header::CONTENT_TYPE, "application/problem+json")
+        .body(body)
+        .map_err(Error::custom)
+}
+
 pub use meteg_runtime::ports::CallTiming;
 
 #[cfg(test)]
@@ -93,6 +120,22 @@ mod tests {
     use meteg_core::{EpochId, RunState};
     use meteg_runtime::{Effect, Receipt};
     use serde_json::json;
+
+    #[test]
+    fn saturation_is_a_retryable_problem_with_a_delay() -> Result<()> {
+        let response = queue_full_response(meteg_runtime::ports::QueueFull, "req-1")?;
+        assert_eq!(response.status(), 503);
+        assert_eq!(response.headers()["retry-after"], "1");
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/problem+json"
+        );
+        let problem: serde_json::Value = serde_json::from_slice(response.body())?;
+        assert_eq!(problem["request_id"], "req-1");
+        assert_eq!(problem["code"], "queue_full");
+        assert_eq!(problem["retryable"], true);
+        Ok(())
+    }
 
     const CREATE: &str = r#"{
         "command_id":"cmd-100","project_id":"p-1","goal":"금액 0 누락 검사",

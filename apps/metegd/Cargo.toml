@@ -7,6 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+tokio.workspace = true
 meteg-api.workspace = true
 meteg-inference.workspace = true
 meteg-core.workspace = true
@@ -22,8 +23,14 @@ tempfile.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
+tokio-stream.workspace = true
 rusqlite = { workspace = true, features = ["functions"] }
 
 [[example]]
 name = "m1"
+test = true
+
+[[example]]
+name = "m2"
 test = true

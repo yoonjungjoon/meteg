@@ -54,8 +54,8 @@ impl Store {
         })
     }
 
-    /// Poll only M1's database-local effects. Non-idempotent external deliveries
-    /// belong to their broker or runner and must be reconciled independently.
+    /// An attempt can lose authority before its local HTTP body is gone.
+    /// Leave cancellation pending until the broker commits the slot release.
     pub fn maintain(&self, epoch: &str, now: i64) -> Result<()> {
         let epoch = epoch.to_owned();
         self.db.write(move |tx| {
@@ -66,6 +66,12 @@ impl Store {
                 "SELECT o.dispatch_id, o.kind, e.run_id
                  FROM outbox o JOIN events e USING(event_id)
                  WHERE o.state='pending' AND o.not_before_ms<=? AND o.kind IN (?, ?, ?)
+                   AND (o.kind=?2 OR NOT EXISTS (
+                       SELECT 1 FROM calls c JOIN turns t USING(turn_id)
+                       JOIN attempts a USING(attempt_id) JOIN tasks k USING(task_id)
+                       WHERE c.run_id=e.run_id AND c.slot IS NOT NULL
+                         AND k.current_attempt_id IS NOT a.attempt_id
+                   ))
                  ORDER BY o.event_id LIMIT 64",
             )?;
             let pending = query
@@ -169,7 +175,12 @@ fn reconcile(tx: &Transaction<'_>, epoch: &str, now: i64, shutdown: bool) -> Res
     let mut query = tx.prepare(
         "SELECT o.dispatch_id, o.kind, e.run_id
          FROM outbox o JOIN events e USING(event_id)
-         WHERE o.state='claimed' AND (o.owner_epoch<>? OR o.lease_until_ms<=? OR ?)",
+         WHERE o.state='claimed' AND (o.owner_epoch<>?1 OR ?3 OR
+             (o.lease_until_ms<=?2 AND NOT EXISTS (
+                 SELECT 1 FROM calls c WHERE c.slot IS NOT NULL
+                   AND o.effect_key='model.send/' || c.call_id AND c.epoch_id=?1
+             ))
+         )",
     )?;
     let lost = query
         .query_map(params![epoch, now, shutdown], dispatch)?
@@ -193,7 +204,12 @@ fn reconcile(tx: &Transaction<'_>, epoch: &str, now: i64, shutdown: bool) -> Res
     let mut query = tx.prepare(
         "SELECT run_id, attempt_id FROM attempts
          WHERE state IN ('leased', 'executing')
-           AND (epoch_id<>? OR lease_until_ms<=? OR ?)",
+           AND (epoch_id<>?1 OR ?3 OR
+               (lease_until_ms<=?2 AND NOT EXISTS (
+                   SELECT 1 FROM turns t JOIN calls c USING(turn_id)
+                   WHERE t.attempt_id=attempts.attempt_id AND c.slot IS NOT NULL
+               ))
+           )",
     )?;
     let attempts = query
         .query_map(params![epoch, now, shutdown], |r| {
@@ -269,20 +285,36 @@ fn drain_cancelled(tx: &Transaction<'_>, run: &str, now: i64) -> Result<bool> {
 /// Reclaim only local resources whose owner is known to be gone.
 /// Return true if the attempt still has unresolved external effects.
 fn close_attempt(tx: &Transaction<'_>, id: &str, now: i64) -> Result<bool> {
-    tx.execute(
-        "UPDATE calls SET state='cancelled', ended_ms=?1
-         WHERE state='queued' AND turn_id IN (SELECT turn_id FROM turns WHERE attempt_id=?2)",
-        params![now, id],
+    let mut cancel = tx.prepare(
+        "UPDATE calls SET state='cancelled', ended_ms=?1, reason='cancelled'
+         WHERE state='queued' AND turn_id IN (SELECT turn_id FROM turns WHERE attempt_id=?2)
+         RETURNING run_id, call_id",
     )?;
+    let cancelled = cancel
+        .query_map(params![now, id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (run, call) in cancelled {
+        event(tx, &run, "call.cancelled", json!({"call_id":call}), now)?;
+    }
     tx.execute(
         "UPDATE tool_executions SET state='unknown'
          WHERE attempt_id=? AND state IN ('prepared', 'running')",
         [id],
     )?;
+    // User cancellation has already detached the task. Otherwise reassigning
+    // an interrupted send without resolving its bill can duplicate the call.
     let unresolved = tx.query_row(
         "SELECT EXISTS (
              SELECT 1 FROM calls c JOIN turns t USING(turn_id)
              WHERE t.attempt_id=?1 AND (c.slot IS NOT NULL OR c.state='unknown')
+         ) OR EXISTS (
+             SELECT 1 FROM turns t JOIN calls c USING(turn_id)
+             JOIN reservations b USING(call_id)
+             JOIN tasks k ON k.current_attempt_id=t.attempt_id
+             WHERE t.attempt_id=?1 AND k.state='running'
+               AND c.state IN ('interrupted','failed') AND b.state='uncertain'
          ) OR EXISTS (
              SELECT 1 FROM tool_executions
              WHERE attempt_id=?1 AND state IN ('prepared', 'running', 'unknown')
@@ -334,13 +366,25 @@ fn recover_transport(tx: &Transaction<'_>, now: i64) -> Result<()> {
          )",
         [],
     )?;
-    tx.execute(
+    let mut release = tx.prepare(
         "UPDATE calls
          SET state=CASE WHEN intent_ms IS NULL THEN 'cancelled' ELSE 'unknown' END,
+             reason=CASE WHEN intent_ms IS NULL THEN 'cancelled' ELSE 'transport_unknown' END,
              slot=NULL, ended_ms=?
-         WHERE slot IS NOT NULL",
-        [now],
+         WHERE slot IS NOT NULL RETURNING run_id, call_id, state",
     )?;
+    let released = release
+        .query_map([now], dispatch)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (run, call, state) in released {
+        event(
+            tx,
+            &run,
+            "call.finished",
+            json!({"call_id": call, "state": state}),
+            now,
+        )?;
+    }
     tx.execute(
         "UPDATE turns SET state='unknown'
          WHERE state='active' AND attempt_id IN (

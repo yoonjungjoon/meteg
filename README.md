@@ -4,15 +4,15 @@ Meteg은 여러 코딩 에이전트에 작업을 나누고, 각 작업의 근거
 
 ## 현재 동작하는 기능
 
-**M1 · Linux에서 실행할 수 있습니다.** 로컬 Git 저장소의 기준 커밋과 작업 계획을 SQLite에 기록합니다. 같은 요청을 다시 보내도 실행은 하나만 만들어집니다. 작업자가 중단되면 임대를 회수하고, 이전 작업자가 뒤늦게 보낸 결과는 거부합니다.
+**M2 · Linux에서 로컬 HTTP 요청 16건을 동시에 전송할 수 있습니다.** 로컬 Git 저장소의 기준 커밋과 작업 계획을 SQLite에 기록합니다. 같은 요청을 다시 보내도 실행은 하나만 만들어집니다. 작업자가 중단되면 임대를 회수하고, 이전 작업자가 뒤늦게 보낸 결과는 거부합니다.
 
 | 확인하고 싶은 내용 | 실행할 대상 |
 |---|---|
 | 실행 생성, 선점, 취소, 재시작 복구 | [Rust 데몬과 M1 예제](IMPLEMENTATION.md#m1-실행과-검증) |
-| 16개 요청이 진행 중일 때 17번째 요청의 대기와 진입 | [로컬 모의 서버를 쓰는 독립 HTTP 실험](experiments/parallel-calls/ADMISSION.md) |
+| 16개 응답이 열린 동안 17번째 요청의 대기와 진입 | [제품 브로커의 16+1 예제](apps/metegd/examples/m2.rs) · [모의 공급자 통합 시험](crates/inference/tests/mock_provider.rs) |
 | 호출 진행 상황과 병목 6가지 | [예시 데이터를 재생하는 웹 프로토타입](apps/web/README.md) |
 
-제품 데몬의 모델 전송과 전역 동시 요청 한도 16건은 M2에서 구현합니다. 웹과 Tauri가 같은 데몬에 연결되는 시점은 M3입니다. [단계별 구현 계획](IMPLEMENTATION.md)에서 각 단계의 통과 기준을 확인할 수 있습니다.
+현재 HTTP 전송은 로컬 모의 서버에서 검증합니다. 웹과 Tauri는 M3에서 같은 데몬에 연결하고, 실제 모델 공급자는 M4에서 연동합니다. [단계별 구현 계획](IMPLEMENTATION.md)에서 각 단계의 통과 기준을 확인할 수 있습니다.
 
 ## 빠른 시작
 
@@ -21,15 +21,18 @@ Linux에서 Git과 [mise](https://mise.jdx.dev/)를 준비하고 저장소 루�
 ```sh
 mise trust
 mise install
-mise exec -- cargo run --locked -p metegd --example m1
+mise exec -- cargo run --locked -p metegd --example m2
 ```
 
-[예제](apps/metegd/examples/m1.rs)는 임시 Git 저장소와 DB에서 생성 요청을 10번 보내고, 독립 작업 17개를 선점합니다. 그중 하나를 취소하면 다음 결과가 출력됩니다.
+[M2 예제](apps/metegd/examples/m2.rs)는 임시 Git 저장소와 SQLite DB, 로컬 HTTP 서버를 사용합니다. 16건이 첫 토큰을 받은 뒤 응답을 열어 둡니다. 첫 작업을 취소하면 브로커가 본문을 폐기하고 종료를 기록한 뒤 17번째 요청을 보냅니다.
 
 ```text
-10 create requests → one run, 17 independent sessions and 17 active turns
-One task cancelled, 16 active turns remain, 0 HTTP calls
+Loopback HTTP with 16 sending, 16 streaming, 1 queued
+Cancelled task 1 and admitted request 17, 16 streaming, 0 queued
+Peak HTTP overlap 16, 16 completed, 1 interrupted, 16 permits free
 ```
+
+저장과 선점만 확인하려면 `mise exec -- cargo run --locked -p metegd --example m1`을 실행하세요. [M2 실행과 검증](IMPLEMENTATION.md#m2-실행과-검증)에 한도, 비용, 실패 복구 시험을 정리했습니다.
 
 ### 데몬 실행
 
@@ -47,7 +50,7 @@ mise exec -- cargo run --locked -p metegd -- status
 
 같은 상태 디렉터리에서 다시 `serve`를 실행하면 기존 데몬의 정보가 반환됩니다. 첫 터미널에서 Ctrl+C로 종료합니다. 기본 상태 경로는 `$XDG_STATE_HOME/meteg`이며, 환경 변수가 없으면 `$HOME/.local/state/meteg`입니다. 상태 파일과 산출물은 저장소 밖에 보관하세요.
 
-M1의 Unix 소켓은 기동 정보 확인에 사용합니다. 생성·취소 명령을 시험하려면 위의 독립 예제를 실행하세요.
+기본 기동은 외부로 요청을 보내지 않습니다. 모의 서버가 따로 있으면 `serve --mock-url http://127.0.0.1:8080/model --target 8`처럼 설정할 수 있습니다. Unix 소켓은 기동 정보 확인에 사용합니다. 현재 생성·취소와 전송은 위의 독립 예제에서 시험하세요.
 
 ### 웹 프로토타입
 

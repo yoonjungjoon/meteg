@@ -170,6 +170,11 @@ fn executing(conn: &Connection, lease: &Lease, now: i64) -> Result<Owner> {
     Ok(current)
 }
 
+/// Model admission uses the same ownership, parent and scope fences as submission.
+pub(crate) fn check_execution(conn: &Connection, lease: &Lease, now: i64) -> Result<()> {
+    executing(conn, lease, now).map(|_| ())
+}
+
 fn can_open_turn(conn: &Connection, lease: &Lease, now: i64) -> Result<Owner> {
     let current = executing(conn, lease, now)?;
     let live: bool = conn.query_row(
